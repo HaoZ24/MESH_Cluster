@@ -15,7 +15,32 @@ The encoder W_ps and the decoder W_sp learn from the same error; the scaffold we
 e = (s-\bar{s}) - \hat{x}, \qquad W_{sp} \leftarrow W_{sp} + \eta\, e\,h_g^{\top}, \qquad W_{ps} \leftarrow W_{ps} + \eta\, h_g\,e^{\top}
 ```
 
-The input itself is not changed; the mean input is subtracted only in the learning rule.
+This is the default, `rule="learn-mean"`. It is one of three candidates.
+
+## Candidate base models
+
+The choice between them is open. They share everything except one step. With the pattern stored for label j written as M_j = W_ps^T p_j / N_H, the score of label j is
+
+```math
+M_j\cdot s = M_j\cdot(s-\bar{s}) + M_j\cdot\bar{s}
+```
+
+The second term is the same for every input, so it favours some labels for all samples. It is large when the inputs share a large part, such as the black background of MNIST. Each candidate reduces it with exactly one mechanism:
+
+| `rule=` | Mechanism | Motivation | What remains |
+|---|---|---|---|
+| `"input-mean"` | the input layer sends s - mean(s), in assignment and learning | input neurons adapt to their own average activity | nothing: the second term is absent. The input itself is changed |
+| `"learn-mean"` | the input is s; learning stores s - mean(s) | covariance rule: a synapse stores deviations from the average | M_j . mean(s) is reduced but not 0 |
+| `"balance"` | the input is s and learning stores s; every hidden unit lowers its own average input | homeostasis of single neurons; the mean input is never computed | small, set by the balance of two weight changes |
+| `"none"` | control without any mechanism | shows why one is needed | everything |
+
+The extra term of `"balance"`, with u = W_ps s and its running average over about tau samples:
+
+```math
+\Delta W_{ps} = \eta\,h_g\,e^{\top} - \lambda\,\bar{u}\,s^{\top}, \qquad e = s-\hat{x}, \qquad \lambda = 0.005/N_s,\ \tau = 100
+```
+
+`python verify.py candidates` compares them on MNIST, hierarchical data, unrelated classes and words.
 
 ## Files
 
@@ -37,6 +62,7 @@ python verify.py all --mnist path/to/MNIST/raw   # everything, 5 seeds; can take
 python make_figures.py --mnist path/to/MNIST/raw
 ```
 
+Every function and every line of code is commented; the comment stands above or beside the line it explains.
 MNIST means the four unzipped idx files.
 
 | `verify.py ...` | Question |
@@ -46,6 +72,7 @@ MNIST means the four unzipped idx files.
 | `tree` | 1,000 hierarchical patterns: which level is decoded at which k? |
 | `load` | 100 to 3,000 patterns: effect of capacity |
 | `labels`, `smalleta` | Are all labels used? Effect of the learning rate |
+| `candidates` | The three candidate rules and the control on every kind of data |
 | `words`, `wordbase` | Nouns from WordNet: which level, and do category words come out? |
 
 ## Consistency
