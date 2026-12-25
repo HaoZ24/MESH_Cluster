@@ -9,9 +9,11 @@ Layers
 Weights
     Wpg (NH,NL)  g -> h   random Gaussian, fixed          } the scaffold:
     Wgp (NL,NH)  h -> g   Hebbian, fixed                  } never changed by learning
-    Wps (NH,Ns)  s -> h   the only learned weight; its transpose decodes h -> s
+    Wps (NH,Ns)  s -> h   encoder, learned
+    Wsp (Ns,NH)  h -> s   decoder, learned separately, with its own random start
 
 No class label is ever used in training.
+The mean input is subtracted in one place only: the learning rule stores s - mean(s).
 
 Two choices make a run repeatable on any computer:
   * equal label scores: the label with the lower index wins (scores are whole numbers, so exact ties do occur)
@@ -34,9 +36,10 @@ class MeshCluster:
             p_j = np.sign(self.Wpg @ g)                  # random code of label j
             self.Wgp += np.outer(g, p_j) / NH
 
-        # ---- learned weight ----
+        # ---- learned weights ----
         self.Wps = (init_scale * rng.standard_normal((NH, Ns))).astype(np.float32).astype(np.float64)
-        self.s_mean = np.zeros(Ns)                       # mean input, set in fit()
+        self.Wsp = (init_scale * rng.standard_normal((Ns, NH))).astype(np.float32).astype(np.float64)
+        self.s_mean = np.zeros(Ns)                       # mean input, used only in learning
         self.order = np.random.default_rng(seed + 77)    # order of samples within a round
 
     # ------------------------------------------------------------ scaffold
@@ -65,14 +68,13 @@ class MeshCluster:
 
     # ------------------------------------------------------------ readout
     def assign(self, S, k):
-        """Patterns (N,Ns) -> active labels (N,NL)."""
-        x = S - self.s_mean
-        h = np.sign(x @ self.Wps.T)
+        """Patterns (N,Ns) -> active labels (N,NL). The input is used as it is; no mean is subtracted here."""
+        h = np.sign(S.astype(np.float64) @ self.Wps.T)
         return self.h_to_g(h, k)
 
     def decode(self, g):
         """Active labels -> decoded pattern, relative to the mean input."""
-        return self.g_to_h(g) @ self.Wps / self.NH
+        return self.g_to_h(g) @ self.Wsp.T / self.NH
 
     # ------------------------------------------------------------ learning
     def train_round(self, S, k):
@@ -82,14 +84,16 @@ class MeshCluster:
         for i in self.order.permutation(len(S)):         # 2) learn one sample at a time
             h = H[i]
             x = S[i] - self.s_mean
-            x_hat = h @ self.Wps / self.NH               #    what this state decodes now
-            self.Wps += self.eta * np.outer(h, x - x_hat)    # Hebbian: hidden state x reconstruction error
+            x_hat = self.Wsp @ h / self.NH               #    what the decoder gives for this state now
+            e = x - x_hat                                #    reconstruction error
+            self.Wsp += self.eta * np.outer(e, h)        #    decoder: error x hidden state
+            self.Wps += self.eta * np.outer(h, e)        #    encoder: hidden state x error
         return g
 
     def train_round_fast(self, S, k, block=250):
         """Same result as train_round, about 10 times faster.
         In a block, sample i sees the updates of the samples before it:
-            e_i = x_i - h_i W0 / NH - eta * sum_{j<i} (h_i . h_j / NH) e_j
+            e_i = x_i - Wsp0 h_i / NH - eta * sum_{j<i} (h_i . h_j / NH) e_j
         This is a triangular linear system for the errors e; it is solved at once."""
         g = self.assign(S, k)
         order = self.order.permutation(len(S))
@@ -98,7 +102,8 @@ class MeshCluster:
             H = self.g_to_h(g[i])
             x = S[i] - self.s_mean
             earlier = np.tril(H @ H.T / self.NH, -1)     # overlap with samples learned earlier in the block
-            e = np.linalg.solve(np.eye(len(i)) + self.eta * earlier, x - H @ self.Wps / self.NH)
+            e = np.linalg.solve(np.eye(len(i)) + self.eta * earlier, x - H @ self.Wsp.T / self.NH)
+            self.Wsp += self.eta * (e.T @ H)
             self.Wps += self.eta * (H.T @ e)
         return g
 

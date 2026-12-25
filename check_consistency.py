@@ -40,7 +40,7 @@ for name, (S, par, sched) in CASES.items():
     short = [(k, 2) for k, _ in sched]
     for label, sc in [("first rounds", short)] + ([("full training", sched)] if a.literal else []):
         f, l = MeshCluster(**par).fit(S, sc), MeshCluster(**par).fit(S, sc, fast=False); k = sc[-1][0]
-        same = (f.assign(S, k) == l.assign(S, k)).all(axis=1).mean(); d = np.abs(f.Wps - l.Wps).max()
+        same = (f.assign(S, k) == l.assign(S, k)).all(axis=1).mean(); d = max(np.abs(f.Wps - l.Wps).max(), np.abs(f.Wsp - l.Wsp).max())
         say(same == 1 and d < 1e-4, f"fast = literal, {label}: same labels {same:.4f}, largest weight difference {d:.0e}")
     m.fit(S, sched); g = {k: m.assign(S, k) for k in (1, 2, 3)}
     new[name] = dict(data=code(S.astype(np.int8)), labels={str(k): code(v.astype(np.int8)) for k, v in g.items()}, decoded=np.linalg.norm(m.decode(g[3]), axis=1)[:5].tolist())

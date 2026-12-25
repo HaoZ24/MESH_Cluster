@@ -6,14 +6,16 @@ One fixed scaffold and one error-correcting rule cluster without class labels. T
 ## Model
 
 ```math
-x = s - \bar{s}, \qquad h = \mathrm{sgn}(W_{ps}x), \qquad g = \mathrm{Top}_k(W_{gp}h), \qquad h_g = \mathrm{sgn}(W_{pg}g), \qquad \hat{x} = \tfrac{1}{N_H}W_{ps}^{\top}h_g
+h = \mathrm{sgn}(W_{ps}s), \qquad g = \mathrm{Top}_k(W_{gp}h), \qquad h_g = \mathrm{sgn}(W_{pg}g), \qquad \hat{x} = \tfrac{1}{N_H}W_{sp}h_g
 ```
 
-Only W_ps learns. In each round all samples are assigned first, then learned one by one:
+The encoder W_ps and the decoder W_sp learn from the same error; the scaffold weights W_pg and W_gp are fixed. In each round all samples are assigned first, then learned one by one:
 
 ```math
-W_{ps} \leftarrow W_{ps} + \eta\, h_g\,(x - \hat{x})^{\top}
+e = (s-\bar{s}) - \hat{x}, \qquad W_{sp} \leftarrow W_{sp} + \eta\, e\,h_g^{\top}, \qquad W_{ps} \leftarrow W_{ps} + \eta\, h_g\,e^{\top}
 ```
+
+The input itself is not changed; the mean input is subtracted only in the learning rule.
 
 ## Files
 
