@@ -47,8 +47,9 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 | File | Content |
 |---|---|
 | `mesh_core.py` | The model (scaffold, attractor check, assign, decode, learning), data generators, measures. Start here. |
-| `verify.py` | All experiments; prints the numbers and writes `results/*.json` |
-| `make_figures.py` | Draws the figures into `figures/` from `results/` |
+| `verify.py` | All experiments, for the candidate chosen with `--rule`; prints the numbers and writes `results/<experiment>_<rule>.json` |
+| `word_relations.py` | How category words such as "food" relate to the words below them, and why the network does not return them |
+| `make_figures.py` | Draws the figures that compare the three candidates into `figures/` (each with and without its caption) |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
 
@@ -58,7 +59,11 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 pip install -r requirements.txt
 python check_consistency.py                      # first: same result as on the reference computer?
 python verify.py tree --seeds 1                  # quick look
-python verify.py all --mnist path/to/MNIST/raw   # everything, 5 seeds; can take hours
+# everything for the three candidates, 3 seeds: about 2 hours on two processor cores
+for r in input-mean learn-mean balance; do
+  for x in rules soft tree load labels smalleta words; do python verify.py $x --rule $r --seeds 3 --mnist path/to/MNIST/raw; done
+done
+python word_relations.py en_core_web_md-3.7.1-py3-none-any.whl wordnet.zip
 python make_figures.py --mnist path/to/MNIST/raw
 ```
 

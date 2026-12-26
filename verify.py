@@ -11,8 +11,9 @@ verify.py - reruns every experiment of the summary with mesh_core.py and prints 
     python verify.py candidates the three candidate rules and the control on every kind of data
     python verify.py wordbase   the same word tests without a network
     python verify.py all
-Options: --seeds N (default 5)   --mnist FOLDER (the unzipped idx files)
-True classes are used only to score the results. Numbers are also written to results/<name>.json
+Options: --rule input-mean | learn-mean | balance (the candidate model, default learn-mean)
+         --seeds N (default 5)   --mnist FOLDER (the unzipped idx files)
+True classes are used only to score the results. Numbers are also written to results/<name>_<rule>.json
 """
 # command line and json output
 import argparse, json
@@ -33,6 +34,16 @@ TRAIN = {"fixed k=3": FIXED3, "k=1 then 2 then 3": GROW}
 HERE = Path(__file__).resolve().parent
 # average every number over the seeds, 3 decimals
 mean = lambda rows: {q: np.round(np.mean([r[q] for r in rows], axis=0), 3).tolist() for q in rows[0]}
+
+
+# the candidate rule used by all experiments below; set by the option --rule
+RULE = "learn-mean"
+
+
+# FUNCTION new_model: a model with the chosen candidate rule and otherwise the given options
+def new_model(**options):
+    # everything except the rule is the same for the three candidates
+    return MeshCluster(rule=RULE, **options)
 
 
 # FUNCTION check: test the attractor property before an experiment
@@ -111,15 +122,19 @@ def rules(a):
         # 1,000 random training images
         S = train[np.random.default_rng(1000 + s).permutation(60000)[:1000]]
         # a new model with the same scaffold and start weights each time
-        new = lambda: MeshCluster(NL=30, NH=1000, seed=s)
+        new = lambda: new_model(NL=30, NH=1000, seed=s)
         # attractor check
         check(new(), 1)
-        # rule 1: Hebbian, sum over all samples of a label
-        for name, m in (("Hebbian, sum over samples", hebbian_rounds(new(), S, 60, False)),
-                        # rule 2: Hebbian, mean over the samples of a label
-                        ("Hebbian, mean over each label", hebbian_rounds(new(), S, 60, True)),
-                        # rule 3: the error rule of this model
-                        ("feedback error (this model)", new().fit(S, [(1, 60)]))):
+        # the error rule of this model
+        models = {"feedback error (this model)": new().fit(S, [(1, 60)])}
+        # comparison rules, needed only once: Hebbian, sum or mean over the samples of a label
+        if RULE == "learn-mean":
+            # sum over all samples of a label
+            models["Hebbian, sum over samples"] = hebbian_rounds(new(), S, 60, False)
+            # mean over the samples of a label
+            models["Hebbian, mean over each label"] = hebbian_rounds(new(), S, 60, True)
+        # test every model
+        for name, m in models.items():
             # active label of every test image
             c = m.assign(test, 1).argmax(1)
             # store the number of labels in use and the purity
@@ -145,7 +160,7 @@ def soft(a):
         # train and read with the same k
         for k in (1, 2, 3):
             # new model, attractor check, 60 rounds
-            m = MeshCluster(NL=30, seed=s); check(m, k); m.fit(S, [(k, 60)])
+            m = new_model(NL=30, seed=s); check(m, k); m.fit(S, [(k, 60)])
             # active labels of the test images; images relative to the mean, length 1
             g = m.assign(test, k); x = unit(test - m.s_mean)
             # for every pair: cosine similarity of the images, and number of shared labels
@@ -198,7 +213,7 @@ def tree(a, branches=(10, 10, 10), tag=""):
             # patterns and their classes
             S, cl = tree_patterns(branches, seed=s)
             # new model, attractor check, training
-            m = MeshCluster(seed=s); check(m, 5); m.fit(S, sched)
+            m = new_model(seed=s); check(m, 5); m.fit(S, sched)
             # the same weights are read with different k
             for k in (1, 2, 3, 5):
                 # store all measures
@@ -229,7 +244,7 @@ def labels(a):
         # number of true classes
         for C in (3, 5, 10, 15):
             # fraction of flipped features, number of samples
-            for noise, n in ((0.05, 600), (0.2, 600), (0.35, 600), (0.35, 1800)):
+            for noise, n in ((0.2, 600), (0.35, 600), (0.35, 1800)):
                 # learning rate
                 for eta in (0.1, 0.01):
                     # repeat with different seeds
@@ -237,7 +252,7 @@ def labels(a):
                         # samples and classes
                         S, y = flat_classes(C, noise, n=n, seed=s)
                         # new model, attractor check, 60 rounds
-                        m = MeshCluster(NH=1000, eta=eta, seed=s); check(m, k); m.fit(S, [(k, 60)])
+                        m = new_model(NH=1000, eta=eta, seed=s); check(m, k); m.fit(S, [(k, 60)])
                         # active labels; agreement with the classes
                         g = m.assign(S, k); hc = homogeneity_completeness(state_id(g), y)
                         # one row per condition
@@ -253,8 +268,8 @@ def smalleta(a):
     """Hierarchical data (5 large x 5 middle x 40): does a smaller learning rate leave only the needed labels in use?"""
     # empty table of results
     out = {}
-    # two trainings of equal length
-    for name, sched in {"trained with k=1": [(1, 120)], "k=1 then 2 then 3": GROW}.items():
+    # training with k = 1, then 2, then 3
+    for name, sched in {"k=1 then 2 then 3": GROW}.items():
         # learning rate
         for eta in (0.1, 0.01, 0.003, 0.001):
             # repeat with different seeds
@@ -262,7 +277,7 @@ def smalleta(a):
                 # 1,000 patterns
                 S, cl = tree_patterns((5, 5, 40), seed=s)
                 # new model, attractor check, training
-                m = MeshCluster(eta=eta, seed=s); check(m, 3); m.fit(S, sched)
+                m = new_model(eta=eta, seed=s); check(m, 3); m.fit(S, sched)
                 # readout k
                 for k in (1, 2, 3):
                     # store all measures
@@ -280,40 +295,42 @@ def words(a):
     mid = np.array([names.index(q) for q in z["middle"]]); large = np.array([names.index(q) for q in z["large"]])
     # number of words; helper that renumbers classes 0, 1, ...
     n = len(mid); to_int = lambda v: np.unique(v, return_inverse=True)[1].ravel()
-    # train without and with the 15 category words
-    for with_names in (False, True):
-        # the two standard trainings
-        for name, sched in TRAIN.items():
-            # repeat with different seeds
-            for s in range(a.seeds):
-                # -1/+1 codes of the words W and of the category words Q
-                W, Q = word_codes(z["vec"], z["category_vec"], seed=s)
-                # training samples
-                S = np.vstack([W, Q]) if with_names else W
-                # new model, attractor check, training
-                m = MeshCluster(seed=s); check(m, 5); m.fit(S, sched)
-                # category words with length 1; all words that can be the answer
-                q = unit(Q - m.s_mean); vocab = np.vstack([unit(W - m.s_mean), q])
-                # readout k
-                for k in (1, 2, 3, 5):
-                    # decoded level (only when the category words were not trained)
-                    row = levels(m, W, [to_int(mid), to_int(large)], k) if not with_names else {}
-                    # decoded pattern of every word and its similarity to the category words
-                    g = m.assign(W, k); d = unit(m.decode(g)); c = d @ q.T
-                    # is the correct middle and large category name the closest one?
-                    row.update(own_middle_name=float((c[:, :12].argmax(1) == mid).mean()), own_large_name=float((c[:, 12:].argmax(1) + 12 == large).mean()),
-                               # is any category word closer than every ordinary word?
-                               nearest_is_a_category_word=float(((d @ vocab.T).argmax(1) >= n).mean()))
-                    # only possible when the category words were trained too
-                    if with_names:                       # does the category word share the active labels of its members?
-                        # labels of the category words; fraction of labels shared with each word
-                        gq = m.assign(Q, k); same = (g @ gq.T) / k
-                        # shared with the own middle category, and with the other ones
-                        row.update(shared_with_middle_name=[float(np.mean([same[i, mid[i]] for i in range(n)])), float(np.mean([same[i, [j for j in range(12) if j != mid[i]]].mean() for i in range(n)]))],
-                                   # shared with the own large category, and with the other ones
-                                   shared_with_large_name=[float(np.mean([same[i, large[i]] for i in range(n)])), float(np.mean([same[i, [j for j in range(12, 15) if j != large[i]]].mean() for i in range(n)]))])
-                    # store the row
-                    out.setdefault(f"category words {'also trained' if with_names else 'not trained'} | {name} | read k={k}", []).append(row)
+    # word codes with the mean word vector removed before coding, and with the mean kept
+    for coding, center in (("", True), ("mean kept | ", False)):
+        # train without and with the 15 category words
+        for with_names in (False, True):
+            # the two standard trainings
+            for name, sched in TRAIN.items():
+                # repeat with different seeds
+                for s in range(a.seeds):
+                    # -1/+1 codes of the words W and of the category words Q
+                    W, Q = word_codes(z["vec"], z["category_vec"], seed=s, center=center)
+                    # training samples
+                    S = np.vstack([W, Q]) if with_names else W
+                    # new model, attractor check, training
+                    m = new_model(seed=s); check(m, 5); m.fit(S, sched)
+                    # category words with length 1; all words that can be the answer
+                    q = unit(Q - m.s_mean); vocab = np.vstack([unit(W - m.s_mean), q])
+                    # readout k
+                    for k in (1, 2, 3, 5):
+                        # decoded level (only when the category words were not trained)
+                        row = levels(m, W, [to_int(mid), to_int(large)], k) if not with_names else {}
+                        # decoded pattern of every word and its similarity to the category words
+                        g = m.assign(W, k); d = unit(m.decode(g)); c = d @ q.T
+                        # is the correct middle and large category name the closest one?
+                        row.update(own_middle_name=float((c[:, :12].argmax(1) == mid).mean()), own_large_name=float((c[:, 12:].argmax(1) + 12 == large).mean()),
+                                   # is any category word closer than every ordinary word?
+                                   nearest_is_a_category_word=float(((d @ vocab.T).argmax(1) >= n).mean()))
+                        # only possible when the category words were trained too
+                        if with_names:                       # does the category word share the active labels of its members?
+                            # labels of the category words; fraction of labels shared with each word
+                            gq = m.assign(Q, k); same = (g @ gq.T) / k
+                            # shared with the own middle category, and with the other ones
+                            row.update(shared_with_middle_name=[float(np.mean([same[i, mid[i]] for i in range(n)])), float(np.mean([same[i, [j for j in range(12) if j != mid[i]]].mean() for i in range(n)]))],
+                                       # shared with the own large category, and with the other ones
+                                       shared_with_large_name=[float(np.mean([same[i, large[i]] for i in range(n)])), float(np.mean([same[i, [j for j in range(12, 15) if j != large[i]]].mean() for i in range(n)]))])
+                        # store the row
+                        out.setdefault(f"{coding}category words {'also trained' if with_names else 'not trained'} | {name} | read k={k}", []).append(row)
     # all rows
     return out
 
@@ -420,12 +437,14 @@ if __name__ == "__main__":
     p.add_argument("--seeds", type=int, default=5)
     # folder of the MNIST files
     p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw"))
+    # which candidate rule
+    p.add_argument("--rule", default="learn-mean", choices=["input-mean", "learn-mean", "balance"])
     # read the options; make the output folder
-    a = p.parse_args(); (HERE / "results").mkdir(exist_ok=True)
+    a = p.parse_args(); (HERE / "results").mkdir(exist_ok=True); RULE = a.rule
     # one experiment, or all of them in turn
     for w in (["rules", "soft", "tree", "load", "labels", "smalleta", "words", "wordbase", "candidates"] if a.what == "all" else [a.what]):
         # call the function with this name and store every single row
-        out = globals()[w](a); json.dump(out, open(HERE / "results" / f"{w}.json", "w"))
+        out = globals()[w](a); json.dump(out, open(HERE / "results" / (f"{w}.json" if w in ("candidates", "wordbase") else f"{w}_{a.rule}.json"), "w"))
         # heading
         print(f"\n===== {w}: mean over {a.seeds} seeds")
         # print the averages over the seeds

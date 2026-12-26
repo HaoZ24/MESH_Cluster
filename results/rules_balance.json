@@ -1,0 +1,1 @@
+{"feedback error (this model)": [{"labels_used": 21, "purity": 0.7085}, {"labels_used": 20, "purity": 0.7062}, {"labels_used": 19, "purity": 0.6881}], "k-means": [{"labels_used": 30, "purity": 0.6922}, {"labels_used": 29, "purity": 0.7159}, {"labels_used": 30, "purity": 0.7096}]}
