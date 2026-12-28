@@ -191,8 +191,93 @@ def relations(V, rows, first, up, count):
         for j, c in enumerate(cats):
             # closest eight words, without the word itself
             if c[0] == x: ex[x] = dict(rank=int(r[j]), members=len(c[2]), near_word=[voc[i] for i in np.argsort(-(U @ Q[j]))[1:9]], near_mean=[voc[i] for i in np.argsort(-(U @ M[j]))[:8]])
-    # results of part 1
-    out["examples"] = ex; return out
+    # results of part 1, and the tables needed by finer()
+    out["examples"] = ex; return out, dict(U=U, voc=voc, anc=anc, cats=cats, ci=ci, Q=Q, M=M, B=B, free=free, R=R, A=A, where=where, up=up)
+
+
+# FUNCTION finer: part 1b, what does a category word have that the mean of its members does not have?
+#   t: tables made by relations()
+def finer(t):
+    # own random generator; short names; number of categories
+    rng = np.random.default_rng(1); U, voc, cats, ci, Q, M, B, free, R, A, up = (t[k] for k in ("U", "voc", "cats", "ci", "Q", "M", "B", "free", "R", "A", "up")); C = len(cats); out = {}
+    # ---- question 5: is the category word "blank" where its members differ, as a list of common features would be?
+    dev = []
+    # categories with at least 20 members, so that the directions of difference can be estimated
+    for j, c in enumerate(cats):
+        # members of this category
+        m = c[2]
+        # ten different left-out members for the comparison
+        for i in rng.permutation(m)[:10] if len(m) >= 20 else ():
+            # mean of the other members; the ten directions along which they differ most
+            o = m[m != i]; mu = U[o].mean(0); P = np.linalg.svd(U[o] - mu, full_matrices=False)[2][:10]
+            # squared distance to the mean along these ten directions, and in all other directions
+            inside, total = lambda v: (((v - mu) @ P.T) ** 2).sum(), lambda v: ((v - mu) ** 2).sum()
+            # category word, left-out member
+            dev.append((j, inside(Q[j]), inside(U[i]), total(Q[j]) - inside(Q[j]), total(U[i]) - inside(U[i])))
+    # average over the left-out members first, then over the categories
+    dev = np.array(dev); dev = np.array([dev[dev[:, 0] == j, 1:].mean(0) for j in np.unique(dev[:, 0])])
+    # four averages
+    out["squared distance to the class mean"] = {"categories": len(dev), "along the 10 main directions of difference": dict(category_word=float(dev[:, 0].mean()), left_out_member=float(dev[:, 1].mean())),
+                                                 # the remaining directions
+                                                 "in all other directions": dict(category_word=float(dev[:, 2].mean()), left_out_member=float(dev[:, 3].mean()))}
+    # ---- question 6: can ANY weighted sum of the members give the category word?
+    span = []
+    # one row per category with at most 100 members (the vectors have 300 numbers, so larger spans contain almost everything)
+    for j, c in enumerate(cats):
+        # skip large categories
+        m = c[2]
+        # too large
+        if len(m) > 100: continue
+        # one left-out member; the others make the span; all three words are compared with the same span
+        i = rng.choice(m); o = m[m != i]; E = np.linalg.svd(U[o], full_matrices=False)[2]; f = lambda v: float(((v @ E.T) ** 2).sum())
+        # category word of an unrelated category, for the level that is reached by chance
+        q = rng.choice(free[j]); mu = unit(U[o].mean(0)[None])[0]
+        # share explained by the best weighted sum, and by the mean alone
+        span.append((f(Q[j]), f(U[i]), f(Q[q]), (Q[j] @ mu) ** 2, (U[i] @ mu) ** 2, (Q[q] @ mu) ** 2))
+    # averages
+    s = np.mean(span, 0); out["share explained by the members"] = {"categories": len(span), "best weighted sum": dict(category_word=s[0], left_out_member=s[1], unrelated_category_word=s[2]), "mean": dict(category_word=s[3], left_out_member=s[4], unrelated_category_word=s[5])}
+    # ---- question 7: are the levels ordered along the direction shared by category words?
+    # pairs (lower, higher) with the number of steps between them; score of both along the direction of unrelated categories
+    order = {"word and category above it": {}, "category and category above it": {}}
+    # categories by sense
+    where = t["where"]
+    # lower member of the pair: every word
+    for i, a in enumerate(t["anc"]):
+        # every category above it; 6 stands for 6 or more steps
+        for s2, d in a.items():
+            # is the higher one further along?
+            if d > 0 and s2 in where: j = where[s2]; order["word and category above it"].setdefault(min(d, 6), []).append(Q[j] @ A[j] > U[i] @ A[j])
+    # lower member of the pair: every category word
+    for j, c in enumerate(cats):
+        # every category above it
+        for s2, d in steps_up(c[1], up).items():
+            # is the higher one further along?
+            if d > 0 and s2 in where: h = where[s2]; order["category and category above it"].setdefault(min(d, 6), []).append(Q[h] @ A[h] > Q[j] @ A[h])
+    # share of pairs in the right order, with the number of pairs
+    out["higher word further along the shared direction"] = {k: {str(d): dict(pairs=len(v[d]), share=float(np.mean(v[d]))) for d in sorted(v)} for k, v in order.items()}
+    # ---- question 8: how well can the category word be found with this extra knowledge?
+    # score of every word for every category; rank of the correct category word
+    S0, G = M @ U.T, A @ U.T; rank = lambda S: (S > S[np.arange(C), ci][:, None]).sum(1) + 1
+    # median rank, share found within the first ten, share found exactly
+    summary = lambda r: dict(median_rank=float(np.median(r)), top10=float((r <= 10).mean()), exact=float((r == 1).mean()))
+    # similarity to the mean alone, and with half the score along the shared direction added
+    out["finding the category word"] = {"similarity to the class mean": summary(rank(S0)), "+ 0.5 x position along the shared direction": summary(rank(S0 + .5 * G))}
+    # similarity that gives little weight to directions along which members of (unrelated) categories usually differ
+    dev = [(U[c[2]] - U[c[2]].mean(0)) / np.sqrt(len(c[2])) for c in cats]; T0 = np.zeros((C, len(voc))); G0 = np.zeros((C, len(voc)))
+    # one weighting per category, learned without the category and its relatives
+    for j in range(C):
+        # average covariance within categories
+        X = np.vstack([dev[f] for f in free[j]]); w, E = np.linalg.eigh(X.T @ X / len(free[j]))
+        # divide every direction by its usual spread (plus the average spread, for stability)
+        T = E / np.sqrt(w + w.mean()); Y = unit(U @ T); T0[j] = Y @ unit((M[j] @ T)[None])[0]; G0[j] = Y @ unit((A[j] @ T)[None])[0]
+    # this similarity alone, and with the shared direction
+    out["finding the category word"]["similarity that ignores typical differences between members"] = summary(rank(T0)); out["finding the category word"]["both"] = summary(rank(T0 + .5 * G0))
+    # ---- what is the extra part? closest words to the part of a category word that does not point to its class mean
+    out["extra part"] = {c[0]: [voc[i] for i in np.argsort(-(U @ R[j])) if voc[i] != c[0]][:8] for j, c in enumerate(cats) if c[0] in ("food", "animal", "furniture", "vehicle", "clothing", "bird", "fruit", "person")}
+    # both ends of the direction shared by category words
+    g = U @ A.mean(0); out["shared direction"] = dict(high=[voc[i] for i in np.argsort(-g)[:15]], low=[voc[i] for i in np.argsort(g)[:15]])
+    # results of part 1b
+    return out
 
 
 # FUNCTION feature_words: replace word vectors by WordNet features
@@ -250,10 +335,12 @@ def network_test(z, F, FQ, seeds=3):
 if __name__ == "__main__":
     # read the sources
     V, rows, first, up, count = load_sources(sys.argv[1], sys.argv[2])
-    # part 1
-    out = dict(relations=relations(V, rows, first, up, count))
+    # part 1 and part 1b
+    rel, tables = relations(V, rows, first, up, count); out = dict(relations=rel, finer=finer(tables))
     # print it without the long list of ranks
     for k, v in out["relations"].items(): print(k, "" if k == "ranks" else v, flush=True)
+    # print part 1b
+    for k, v in out["finer"].items(): print(k, v, flush=True)
     # part 2
     z = np.load("words_data.npz"); out["network"] = network_test(z, *feature_words(z, first, up))
     # averages over the seeds

@@ -142,18 +142,20 @@ def fig_mnist(a):
             if n[l] > 0: grid[q // 6 * 29:q // 6 * 29 + 28, q % 6 * 29:q % 6 * 29 + 28] = P[l].reshape(28, 28)
         # draw the grid
         ax[1, j].imshow(grid, cmap="gray", vmin=-1, vmax=1); ax[1, j].axis("off"); ax[1, j].set_title(f"{ABC[j + 4]}  Label patterns, {name}")
-        # panel e: purity against labels in use, one symbol per seed
-        r = res("rules", rule)["feedback error (this model)"]; ax[1, 0].plot([q["labels_used"] for q in r], [q["purity"] for q in r], mk, color=col, ms=7, label=name)
-    # k-means on the same images, for comparison
-    r = res("rules", "learn-mean")["k-means"]; ax[1, 0].plot([q["labels_used"] for q in r], [q["purity"] for q in r], "x", color=GREY, ms=7, label="k-means")
+        # panel e: agreement with the digits against labels in use, one symbol per seed
+        r = res("rules", rule)["feedback error (this model)"]; ax[1, 0].plot([q["labels_used"] for q in r], [q["ami"] for q in r], mk, color=col, ms=7, label=name)
+    # k-means on the same images with 30 and with 10 clusters, for comparison
+    r = [q for K in (30, 10) for q in res("rules", "learn-mean")[f"k-means, {K} clusters"]]; ax[1, 0].plot([q["labels_used"] for q in r], [q["ami"] for q in r], "x", color=GREY, ms=7, label="k-means (10 or 30)")
+    # true number of digits
+    ax[1, 0].axvline(10, color=GREY, ls=":", lw=1); ax[1, 0].text(10.4, .385, "10 digits", color=GREY, fontsize=8.5)
     # axis texts
-    ax[1, 0].set_xlabel("labels in use (of 30)"); ax[1, 0].set_ylabel("purity"); ax[1, 0].set_title("e  Clustering of new images"); ax[1, 0].legend(loc="center"); ax[1, 0].set_xticks((18, 21, 24, 27, 30))
+    ax[1, 0].set_xlabel("labels in use (of 30)"); ax[1, 0].set_ylabel("AMI with the digits"); ax[1, 0].set_title("e  Clustering of new images"); ax[1, 0].legend(loc="lower left", bbox_to_anchor=(.02, .08)); ax[1, 0].set(xlim=(8, 31.5), ylim=(.38, .58), xticks=(10, 15, 20, 25, 30))
     # color bar and x labels
     bar(fig, h, ax[0, 3], "cosine similarity")
     # the four matrices show the same images
     for q in ax[0]: q.set_xlabel("600 test images, by digit")
     # write figure 1
-    save(fig, "fig1_mnist_k1", "Figure 1. The three candidates with k = 1 on MNIST (30 labels, N_H = 1000, trained on 1,000 images for 60 rounds, shown on new test images). (a) Sample × sample: x and y are the same 600 test images, sorted by their true digit; color: cosine similarity of two images after subtracting the mean image. (b-d) Same images and order; color: cosine similarity of the patterns decoded from their active label. (e) x: number of labels active for at least one of 10,000 test images; y: purity (fraction of images that show the most common digit of their label); one symbol per seed (3 seeds). (f-h) Pattern decoded from each label, most used label first, read left to right; labels that are never active are left white. Digits are used only for sorting and scoring.")
+    save(fig, "fig1_mnist_k1", "Figure 1. The three candidates with k = 1 on MNIST (30 labels, N_H = 1000, trained on 1,000 images for 60 rounds, shown on new test images). (a) Sample × sample: x and y are the same 600 test images, sorted by their true digit; color: cosine similarity of two images after subtracting the mean image. (b-d) Same images and order; color: cosine similarity of the patterns decoded from their active label. (e) x: number of labels active for at least one of 10,000 test images; y: adjusted mutual information (AMI) between labels and true digits: 1 = identical, 0 = chance; using more labels than needed is not rewarded; one symbol per seed (3 seeds). (f-h) Pattern decoded from each label, most used label first, read left to right; labels that are never active are left white. Digits are used only for sorting and scoring.")
     # ---- figure 2: k = 3
     fig, ax = plt.subplots(2, 4, figsize=(12, 6.4), layout="constrained"); xs = np.arange(4)
     # panel a: similarity of the inputs
@@ -171,7 +173,7 @@ def fig_mnist(a):
         # panel f: mean similarity for each number of shared labels
         v = np.array([q["image_similarity_by_shared"] for q in r["k=3"]]); ax[1, 1].errorbar(xs, v.mean(0), [v.mean(0) - v.min(0), v.max(0) - v.mean(0)], color=col, marker=mk, ms=5, lw=1.5, label=name)
         # panels g and h: rank correlation and purity for k = 1, 2, 3
-        for q, key in ((2, "rank_corr"), (3, "purity")): curve(ax[1, q], (1, 2, 3), [r[f"k={k}"] for k in (1, 2, 3)], key, 0, col, name, marker=mk)
+        for q, key in ((2, "rank_corr"), (3, "ami")): curve(ax[1, q], (1, 2, 3), [r[f"k={k}"] for k in (1, 2, 3)], key, 0, col, name, marker=mk)
     # if all labels were used equally often
     ax[1, 0].axhline(.1, color=GREY, ls=":", lw=1); ax[1, 0].text(30, .115, "equal use", color=GREY, ha="right", fontsize=8.5)
     # axis texts
@@ -181,13 +183,13 @@ def fig_mnist(a):
     # axis texts
     ax[1, 2].set(xlabel="k (training and readout)", ylabel="rank correlation", title="g  Shared labels vs similarity", xticks=(1, 2, 3), ylim=(0, .75))
     # axis texts
-    ax[1, 3].set(xlabel="k (training and readout)", ylabel="purity", title="h  Purity of the label sets", xticks=(1, 2, 3), ylim=(.4, .9))
+    ax[1, 3].set(xlabel="k (training and readout)", ylabel="AMI with the digits", title="h  Label sets vs digits", xticks=(1, 2, 3), ylim=(0, .6))
     # x labels of the matrices
     for q in ax[0]: q.set_xlabel("600 test images, by digit")
     # color bars
     bar(fig, h, ax[0, 0], "cosine similarity"); bar(fig, h2, ax[0, 3], "shared labels / 3")
     # write figure 2
-    save(fig, "fig2_mnist_soft", "Figure 2. Soft clustering of MNIST with the three candidates (30 labels, N_H = 2000, trained on 1,000 images for 60 rounds, shown on new test images). (a) Sample × sample: x and y are the same 600 test images, sorted by true digit; color: cosine similarity after subtracting the mean image. (b-d) Same images and order, trained and read with k = 3; color: number of active labels two images share, divided by 3. (e) x: labels, most used first; y: fraction of 10,000 test images for which the label is active (one seed); dotted: all labels used equally. (f) x: number of labels two images share (k = 3); y: mean cosine similarity of all such pairs. (g) y: Spearman rank correlation between the number of shared labels and the cosine similarity of an image pair. (h) y: purity of the sets of active labels. In (g, h) x is the k used for training and readout. Curves: mean of 3 seeds; bars: lowest and highest seed.")
+    save(fig, "fig2_mnist_soft", "Figure 2. Soft clustering of MNIST with the three candidates (30 labels, N_H = 2000, trained on 1,000 images for 60 rounds, shown on new test images). (a) Sample × sample: x and y are the same 600 test images, sorted by true digit; color: cosine similarity after subtracting the mean image. (b-d) Same images and order, trained and read with k = 3; color: number of active labels two images share, divided by 3. (e) x: labels, most used first; y: fraction of 10,000 test images for which the label is active (one seed); dotted: all labels used equally. (f) x: number of labels two images share (k = 3); y: mean cosine similarity of all such pairs. (g) y: Spearman rank correlation between the number of shared labels and the cosine similarity of an image pair. (h) y: adjusted mutual information (AMI) between the sets of active labels and the digits; it falls with k because the images are divided into many more sets than there are digits. In (g, h) x is the k used for training and readout. Curves: mean of 3 seeds; bars: lowest and highest seed.")
 
 
 # ------------------------------------------------------------------ 3, 4: hierarchy
@@ -218,7 +220,7 @@ def fig_tree(a):
     # write figure 3
     save(fig, "fig3_tree_matrices", "Figure 3. Hierarchical data: similarity between patterns for the three candidates. Data: 1,000 generated patterns, 10 large classes × 10 middle classes × 10 patterns; each network (20 labels, N_H = 2000) was trained with k = 1, then 2, then 3 (40 rounds each). All panels are sample × sample: x and y are the same patterns in the same order. \"All\": 1,000 patterns, thin lines separate large classes (100 patterns each). \"Zoom\": the first two large classes, thin lines separate middle classes (10 patterns each). Color: cosine similarity of the input patterns (a, b) or of the patterns decoded at readout k (c-n). One row per candidate. Small squares along the diagonal mean that middle classes are kept apart; one uniform large square means that a whole large class decodes to one pattern.")
     # ---- figure 4: levels
-    ks = (1, 2, 3, 5); fig, ax = plt.subplots(2, 4, figsize=(12, 6), layout="constrained")
+    ks = (1, 2, 3, 5); fig, ax = plt.subplots(2, 5, figsize=(14, 6), layout="constrained")
     # one row per training
     for i, t in enumerate(TRAIN):
         # one curve per candidate in every panel
@@ -228,23 +230,27 @@ def fig_tree(a):
             # similarity to the pattern, its middle-class mean, its large-class mean
             for q in range(3): curve(ax[i, q], ks, rows, "cos", q, col, name, marker=mk)
             # number of attractors in use
-            curve(ax[i, 3], ks, rows, "attractors", 0, col, name, marker=mk)
+            curve(ax[i, 4], ks, rows, "attractors", 0, col, name, marker=mk)
+            # agreement of the attractors with the middle classes (solid) and the large classes (dashed)
+            curve(ax[i, 3], ks, rows, "ami", 0, col, "middle classes", marker=mk); curve(ax[i, 3], ks, rows, "ami", 1, col, "large classes", ls="--", marker=mk)
         # the same network before learning, candidate Learn-mean
         r = res("tree", "learn-mean"); v = [np.mean([q["cos"] for q in r[f"not trained | read k={k}"]], 0) for k in ks]
         # dotted reference lines
         for q in range(3): ax[i, q].plot(ks, [w[q] for w in v], color=GREY, ls=":", lw=1.2, label="before training"); ax[i, q].set_ylim(-.06, .95)
         # titles
-        for q, s in enumerate(("the pattern itself", "its middle-class mean", "its large-class mean")): ax[i, q].set_title(f"{ABC[4 * i + q]}  Similarity to {s}", fontsize=9.5)
+        for q, s in enumerate(("the pattern itself", "its middle-class mean", "its large-class mean")): ax[i, q].set_title(f"{ABC[5 * i + q]}  Similarity to {s}", fontsize=9.5)
         # y label with the training
         ax[i, 0].set_ylabel(("trained with k = 3" if i == 0 else "trained with k = 1, then 2, then 3") + "\n\ncosine similarity")
         # last panel: number of attractors
-        ax[i, 3].set(title=f"{ABC[4 * i + 3]}  Attractors in use", ylabel="number", yscale="log"); ax[i, 3].set_yticks((20, 50, 100, 200, 500)); ax[i, 3].set_yticklabels((20, 50, 100, 200, 500)); ax[i, 3].minorticks_off()
+        ax[i, 4].set(title=f"{ABC[5 * i + 4]}  Attractors in use", ylabel="number", yscale="log"); ax[i, 4].set_yticks((20, 50, 100, 200, 500)); ax[i, 4].set_yticklabels((20, 50, 100, 200, 500)); ax[i, 4].minorticks_off()
+        # agreement panel
+        ax[i, 3].set(title=f"{ABC[5 * i + 3]}  Attractors vs classes", ylabel="AMI", ylim=(0, 1)); ax[i, 3].legend(*[v[-2:] for v in ax[i, 3].get_legend_handles_labels()], loc="lower left")
         # x axis
         for q in ax[i]: q.set_xticks(ks); q.set_xlabel("readout k")
     # one legend
     ax[0, 0].legend(loc="upper left")
     # write figure 4
-    save(fig, "fig4_tree_levels", "Figure 4. Which level does the decoded pattern resemble? Same data as Figure 3 (1,000 patterns, 10 large × 10 middle classes). x: number of labels kept at readout (readout k). (a-c, e-g) y: cosine similarity between the pattern decoded for a sample and the sample itself, the mean of its middle class, or the mean of its large class, averaged over samples; dotted: the network before training. (d, h) y: number of different sets of active labels taken by the 1,000 patterns (logarithmic). Top row: trained with k = 3 for 120 rounds; bottom row: k = 1, then 2, then 3, 40 rounds each. Mean of 3 seeds; bars: lowest and highest seed.")
+    save(fig, "fig4_tree_levels", "Figure 4. Which level does the decoded pattern resemble? Same data as Figure 3 (1,000 patterns, 10 large × 10 middle classes). x: number of labels kept at readout (readout k). (a-c, f-h) y: cosine similarity between the pattern decoded for a sample and the sample itself, the mean of its middle class, or the mean of its large class, averaged over samples; dotted: the network before training. (d, i) y: adjusted mutual information (AMI) between the sets of active labels and the middle classes (solid) or the large classes (dashed); 1 = identical, 0 = chance. (e, j) y: number of different sets of active labels taken by the 1,000 patterns (logarithmic). Top row: trained with k = 3 for 120 rounds; bottom row: k = 1, then 2, then 3, 40 rounds each. Mean of 3 seeds; bars: lowest and highest seed.")
 
 
 # ------------------------------------------------------------------ 5: load
@@ -296,7 +302,7 @@ def fig_labels(a):
     # example data: 5 classes, 20% flipped, sorted by class
     S, y = flat_classes(5, .2, seed=0); o = np.argsort(y, kind="stable"); x = unit(S - S.mean(0))[o]; b = np.arange(120, 600, 120); Cs = (3, 5, 10, 15)
     # layout
-    fig, ax = plt.subplots(3, 4, figsize=(12, 9), layout="constrained"); h = mat(ax[0, 0], x @ x.T, "a  Input samples", groups=b)
+    fig, ax = plt.subplots(4, 4, figsize=(12, 11.8), layout="constrained"); h = mat(ax[0, 0], x @ x.T, "a  Input samples", groups=b)
     # one column per candidate
     for j, (rule, name, col, mk) in enumerate(CAND, 1):
         # small learning rate, k = 3
@@ -305,26 +311,30 @@ def fig_labels(a):
         h2 = mat(ax[0, j], g @ g.T / 3, f"{ABC[j]}  Shared labels, {name}", "Blues", (0, 1), b)
         # results of the three seeds
         r = res("labels", rule)
-        # one row per noise level, one column per k and learning rate
-        for i, noise in enumerate((.2, .35)):
+        # number of sets at 20% noise, agreement with the classes at 20% and at 35% noise
+        for i, (noise, key) in enumerate(((.2, "sets_used"), (.2, "ami"), (.35, "ami"))):
             # k = 1: labels in use; k = 3: sets of labels in use
-            for q, (k, eta) in enumerate(((1, .1), (1, .01), (3, .1), (3, .01))): curve(ax[i + 1, q], Cs, [r[f"k={k} classes={C} noise={noise} samples=600 eta={eta}"] for C in Cs], "sets_used", 0, col, name, marker=mk)
-    # titles and axes of the eight panels
-    for i, noise in enumerate((20, 35)):
+            for q, (k, eta) in enumerate(((1, .1), (1, .01), (3, .1), (3, .01))): curve(ax[i + 1, q], Cs, [r[f"k={k} classes={C} noise={noise} samples=600 eta={eta}"] for C in Cs], key, 0, col, name, marker=mk)
+    # titles and axes of the twelve panels
+    for i, noise in enumerate((20, 20, 35)):
         # one panel per k and learning rate
         for q, (k, eta) in enumerate(((1, .1), (1, .01), (3, .1), (3, .01))):
             # reference: one attractor per class
-            p = ax[i + 1, q]; p.plot(Cs, Cs, color=GREY, ls="--", lw=1.2, label="one per class"); p.set_title(f"{ABC[4 + 4 * i + q]}  k = {k}, η = {eta}, {noise}% flipped", fontsize=9.5)
+            p = ax[i + 1, q]; p.set_title(f"{ABC[4 + 4 * i + q]}  k = {k}, η = {eta}, {noise}% flipped", fontsize=9.5)
             # axes; logarithmic because k = 3 can use hundreds of sets
-            p.set(xlabel="classes in the data", xticks=Cs, yscale="log", ylim=(2, 700)); p.set_yticks((3, 10, 30, 100, 300)); p.set_yticklabels((3, 10, 30, 100, 300)); p.minorticks_off()
+            p.set(xlabel="classes in the data", xticks=Cs)
+            # numbers of attractors, with the ideal line
+            if i == 0: p.plot(Cs, Cs, color=GREY, ls="--", lw=1.2, label="one per class"); p.set(yscale="log", ylim=(2, 100)); p.set_yticks((3, 10, 30)); p.set_yticklabels((3, 10, 30)); p.minorticks_off()
+            # agreement
+            else: p.set_ylim(0, 1.05)
         # y label
-        ax[i + 1, 0].set_ylabel("attractors in use")
+        ax[i + 1, 0].set_ylabel("attractors in use" if i == 0 else "AMI with the classes")
     # legend, axis texts, color bars
     ax[1, 0].legend(loc="upper left"); bar(fig, h, ax[0, 0], "cosine similarity"); bar(fig, h2, ax[0, 3], "shared labels / 3")
     # the four matrices show the same samples
     for q in ax[0]: q.set_xlabel("600 samples, by class")
     # write figure 6
-    save(fig, "fig6_unused_labels", "Figure 6. Do only the needed attractors become active? Data: 3 to 15 unrelated random classes, 600 samples; a sample is its class prototype with some features flipped. Network: 20 labels, N_H = 1000, 60 rounds. (a) Sample × sample for 5 classes with 20% flipped features: x and y are the same samples, sorted by class; color: cosine similarity after subtracting the mean. (b-d) Same samples; color: number of active labels two samples share, divided by 3 (trained and read with k = 3, learning rate η = 0.01). (e-l) x: number of classes in the data; y: number of different sets of active labels in use (attractors; for k = 1 this is the number of labels in use), logarithmic; dashed: one per class. Mean of 3 seeds; bars: lowest and highest seed.")
+    save(fig, "fig6_unused_labels", "Figure 6. Do only the needed attractors become active? Data: 3 to 15 unrelated random classes, 600 samples; a sample is its class prototype with some features flipped. Network: 20 labels, N_H = 1000, 60 rounds. (a) Sample × sample for 5 classes with 20% flipped features: x and y are the same samples, sorted by class; color: cosine similarity after subtracting the mean. (b-d) Same samples; color: number of active labels two samples share, divided by 3 (trained and read with k = 3, learning rate η = 0.01). (e-p) x: number of classes in the data. (e-h) y: number of different sets of active labels in use (attractors; for k = 1 this is the number of labels in use), logarithmic; dashed: one per class. (i-p) y: adjusted mutual information (AMI) between these sets and the true classes: 1 = exactly one set per class, 0 = chance; both splitting a class and merging classes lower it. Mean of 3 seeds; bars: lowest and highest seed.")
 
 
 # ------------------------------------------------------------------ 7: learning rate
@@ -342,22 +352,22 @@ def fig_smalleta(a):
         ax[i, 0].set_ylabel(name, fontsize=12, fontweight="bold")
         # results of the three seeds
         r = res("smalleta", rule); R = lambda k: [r[f"k=1 then 2 then 3 | eta={e} | read k={k}"] for e in E]
-        # attractors at k = 3 and k = 1
-        curve(ax[3, 0], E, R(3), "attractors", 0, col, name, marker=mk); curve(ax[3, 1], E, R(1), "attractors", 0, col, name, marker=mk)
-        # similarity to the middle-class mean at k = 3, to the large-class mean at k = 1
-        curve(ax[3, 2], E, R(3), "cos", 1, col, name, marker=mk); curve(ax[3, 3], E, R(1), "cos", 2, col, name, marker=mk)
+        # attractors at k = 1; agreement with the large classes at k = 1 and with the middle classes at k = 3
+        curve(ax[3, 0], E, R(1), "attractors", 0, col, name, marker=mk); curve(ax[3, 1], E, R(1), "ami", 1, col, name, marker=mk); curve(ax[3, 2], E, R(3), "ami", 0, col, name, marker=mk)
+        # similarity to the large-class mean at k = 1
+        curve(ax[3, 3], E, R(1), "cos", 2, col, name, marker=mk)
     # color bar and legend
     bar(fig, h, ax[:3, 3], "cosine similarity"); fig.legend(*ax[3, 0].get_legend_handles_labels(), loc="outside lower center", ncols=3)
-    # reference lines: true numbers of classes
-    for q, v, s in ((0, 25, "25 middle classes"), (1, 5, "5 large classes")): ax[3, q].axhline(v, color=GREY, ls=":", lw=1); ax[3, q].text(.105, v * .96, s, color=GREY, fontsize=8.5, va="top")
+    # reference line: true number of classes
+    for q, v, s in ((0, 5, "5 large classes"),): ax[3, q].axhline(v, color=GREY, ls=":", lw=1); ax[3, q].text(.105, v * .96, s, color=GREY, fontsize=8.5, va="top")
     # titles
-    for q, s in enumerate(("Attractors in use, k = 3", "Attractors in use, k = 1", "Middle-class mean, k = 3", "Large-class mean, k = 1")): ax[3, q].set_title(f"{ABC[12 + q]}  {s}", fontsize=9.5)
+    for q, s in enumerate(("Labels in use, k = 1", "Labels vs large classes, k = 1", "Sets vs middle classes, k = 3", "Large-class mean, k = 1")): ax[3, q].set_title(f"{ABC[12 + q]}  {s}", fontsize=9.5)
     # y axes
-    ax[3, 0].set(ylabel="number", ylim=(0, None)); ax[3, 1].set(ylabel="number", ylim=(0, 21), yticks=(0, 5, 10, 15, 20)); ax[3, 2].set(ylabel="cosine similarity", ylim=(0, 1.03)); ax[3, 3].set(ylabel="cosine similarity", ylim=(0, 1.03))
+    ax[3, 0].set(ylabel="number", ylim=(0, 21), yticks=(0, 5, 10, 15, 20)); ax[3, 1].set(ylabel="AMI", ylim=(0, 1.03)); ax[3, 2].set(ylabel="AMI", ylim=(0, 1.03)); ax[3, 3].set(ylabel="cosine similarity", ylim=(0, 1.03))
     # learning rate decreases to the right
     for q in ax[3]: q.set_xscale("log"); q.set_xticks(E); q.set_xticklabels(E); q.minorticks_off(); q.invert_xaxis(); q.set_xlabel("learning rate η")
     # write figure 7
-    save(fig, "fig7_learning_rate", "Figure 7. Effect of the learning rate on hierarchical data for the three candidates. Data: 1,000 patterns, 5 large × 5 middle classes × 40 patterns; 20 labels, N_H = 2000, trained with k = 1, then 2, then 3 (40 rounds each). (a-l) Sample × sample: x and y are the same patterns in class order; color: cosine similarity of the patterns decoded at readout k = 1; thin lines separate middle classes (40 patterns each), and five neighboring middle classes form one large class. (m-p) x: learning rate η, decreasing to the right. (m, n) y: number of different sets of active labels in use at readout k = 3 or k = 1; dotted: true number of classes. (o) y: cosine similarity of the pattern decoded at k = 3 to the mean of its middle class. (p) y: the same at k = 1 for the mean of its large class. Mean of 3 seeds; bars: lowest and highest seed.")
+    save(fig, "fig7_learning_rate", "Figure 7. Effect of the learning rate on hierarchical data for the three candidates. Data: 1,000 patterns, 5 large × 5 middle classes × 40 patterns; 20 labels, N_H = 2000, trained with k = 1, then 2, then 3 (40 rounds each). (a-l) Sample × sample: x and y are the same patterns in class order; color: cosine similarity of the patterns decoded at readout k = 1; thin lines separate middle classes (40 patterns each), and five neighboring middle classes form one large class. (m-p) x: learning rate η, decreasing to the right. (m) y: number of labels in use at readout k = 1; dotted: number of large classes. (n) y: adjusted mutual information (AMI) between the active label at k = 1 and the large classes; 1 = exactly one label per large class, 0 = chance. (o) y: AMI between the sets of active labels at k = 3 and the middle classes. (p) y: cosine similarity of the pattern decoded at k = 1 to the mean of its large class. Mean of 3 seeds; bars: lowest and highest seed.")
 
 
 # ------------------------------------------------------------------ 8: words
@@ -448,10 +458,128 @@ def fig_relation(a):
     save(fig, "fig9_word_relation", f"Figure 9. How a category word relates to the words below it. (a-d) Word vectors only, no network: {r['categories']} WordNet nouns that have 8 to 1,000 other nouns below them (\"category words\", for example food) and those nouns (\"members\", for example bread), in a vocabulary of {r['vocabulary']:,} nouns; averages over categories. (a) Mean cosine similarity for four kinds of word pairs; outside words are nouns that do not belong to the category. (b) y: number of outside words that are closer to the mean vector of the category than the category word itself is, or than one randomly chosen member is (this member is left out of the mean); median over categories. (c) x: number of WordNet steps from a word up to the category; y: cosine similarity of the word to the category word, or to the mean of the category's other members. (d) Squared length of a category word's vector, split into the part along the mean of its members, the part along a direction shared by category words (estimated from unrelated categories only), and the rest. (e, f) The 171 words of Figure 8 in the three candidates (trained with k = 1, then 2, then 3, without category words). y: fraction of words whose decoded pattern is closest, among all 186 words, to the name of their middle class; no word returned the name of its large class (it would be shown in black). (e) Codes from word vectors. (f) Codes from WordNet feature lists: a word has one feature for itself and one for every more general term above it, so a category word has fewer features than its members; this hierarchy was put in on purpose. Mean of 3 seeds; lines: lowest and highest seed.")
 
 
+# ------------------------------------------------------------------ 10: what the category word has beyond its members
+# FIGURE 10: finer analysis of the relation
+def fig_finer(a):
+    # results of word_relations.py; colors: category word, member, other
+    f = json.load(open(HERE / "results/word_relations.json"))["finer"]; V, B, G = "#7a4fa3", "#8fb0d6", "#c9c9c9"
+    # layout
+    fig, ax = plt.subplots(2, 3, figsize=(12.5, 7.4), layout="constrained", width_ratios=(1, 1, 1.15)); ax = ax.ravel()
+    # panel a: distance to the class mean, inside and outside the directions along which members differ
+    d = f["squared distance to the class mean"]; keys = ("along the 10 main directions of difference", "in all other directions")
+    # one pair of bars per kind of direction
+    for i, (who, c, lab) in enumerate((("category_word", V, "category word"), ("left_out_member", B, "left-out member"))):
+        # height of the bars
+        v = [d[k][who] for k in keys]; ax[0].bar(np.arange(2) + (i - .5) * .36, v, .34, color=c, label=lab)
+        # numbers above the bars
+        for q, w in enumerate(v): ax[0].text(q + (i - .5) * .36, w + .01, f"{w:.2f}", ha="center", fontsize=9)
+    # axis texts
+    ax[0].set(xticks=(0, 1), ylabel="squared distance to the class mean", title="a  Not blank where members differ", ylim=(0, .78)); ax[0].set_xticklabels(("along the 10 directions in\nwhich members differ most", "in all other\ndirections"), fontsize=9); ax[0].legend(loc="upper left")
+    # panel b: how much of a word can be built from the members
+    d = f["share explained by the members"]
+    # three words are compared
+    for i, (who, c, lab) in enumerate((("category_word", V, "category word"), ("left_out_member", B, "left-out member"), ("unrelated_category_word", G, "unrelated category word"))):
+        # mean alone, best weighted sum
+        v = [d["mean"][who], d["best weighted sum"][who]]; ax[1].bar(np.arange(2) + (i - 1) * .27, v, .25, color=c, label=lab)
+        # numbers above the bars
+        for q, w in enumerate(v): ax[1].text(q + (i - 1) * .27, w + .01, f"{w:.2f}", ha="center", fontsize=9)
+    # axis texts
+    ax[1].set(xticks=(0, 1), ylabel="share of the word's squared length", title="b  Half of it is not in the members", ylim=(0, .78)); ax[1].set_xticklabels(("mean of the\nmembers", "best weighted sum\nof the members"), fontsize=9); ax[1].legend(loc="upper left")
+    # panel c: order of the levels along the shared direction
+    d = f["higher word further along the shared direction"]
+    # two kinds of pairs
+    for k, c, m in (("word and category above it", B, "o"), ("category and category above it", V, "s")):
+        # pairs with too few examples are left out
+        e = [(int(s), q["share"]) for s, q in d[k].items() if q["pairs"] >= 30]; ax[2].plot(*zip(*e), "-" + m, color=c, label=k)
+    # chance level and axis texts
+    ax[2].axhline(.5, color=GREY, ls=":", lw=1); ax[2].text(1, .51, "chance", color=GREY, fontsize=8.5); ax[2].set(xlabel="steps between the two words", ylabel="fraction of pairs in the right order", title="c  Levels are ordered along a shared direction", ylim=(.4, 1), xticks=range(1, 7)); ax[2].set_xticklabels([1, 2, 3, 4, 5, "≥6"]); ax[2].legend(loc="lower right", bbox_to_anchor=(1, .16))
+    # panel d: finding the category word
+    d = f["finding the category word"]; lab = ("similarity to the\nclass mean", "+ shared direction", "ignoring usual\ndifferences", "both"); v = [q["median_rank"] for q in d.values()]
+    # median ranks
+    ax[3].barh(range(4), v[::-1], color=[V, B, B, G]); ax[3].set_yticks(range(4)); ax[3].set_yticklabels(lab[::-1], fontsize=9)
+    # numbers at the end of the bars
+    for i, w in enumerate(v[::-1]): ax[3].text(w + 1, i, f"{w:.0f}", va="center")
+    # axis texts
+    ax[3].set(xlabel="median rank of the category word (1 = found)", title="d  Finding the category word", xlim=(0, 88))
+    # panels e and f together: words closest to the extra part
+    ax[5].remove(); ax[4].remove(); g = fig.add_subplot(ax[0].get_gridspec()[1, 1:]); g.axis("off"); g.set_title("e  Words closest to the part of a category word that is not in its class mean")
+    # one line per category
+    for i, k in enumerate(("food", "vehicle", "furniture", "clothing", "animal", "bird", "person")):
+        # name in bold, then the closest six words
+        g.text(0, .9 - i * .135, k, fontweight="bold", transform=g.transAxes); g.text(.17, .9 - i * .135, ", ".join(f["extra part"][k][:6]), transform=g.transAxes)
+    # write figure 10
+    save(fig, "fig10_beyond_the_mean", f"Figure 10. What does a category word contain beyond the average of its members? Word vectors only, no network; same category words and members as in Figure 9. (a) y: squared distance of a word to the mean of the category's members, split into the 10 directions along which the members differ most and all other directions; compared are the category word and a member left out of the mean ({f['squared distance to the class mean']['categories']} categories with at least 20 members). If a category word had only the features that all members share, its left bar would be much lower than that of a member. (b) y: share of a word's squared length that is reproduced by the mean of the members, or by the best possible weighted sum of the members, for the category word, a left-out member, and the category word of an unrelated category ({f['share explained by the members']['categories']} categories with at most 100 members). (c) x: number of WordNet steps between a word and a category above it, or between two categories; y: fraction of pairs in which the higher word lies further along the direction that category words share (estimated from unrelated categories only). (d) x: median rank of the category word when all 5,794 words are sorted by four scores: similarity to the class mean; the same plus 0.5 × the position along the shared direction; a similarity that gives little weight to directions along which members usually differ (learned from unrelated categories); both. (e) For seven category words: the six words closest to the part that is left after removing the direction of the class mean.")
+
+
+# ------------------------------------------------------------------ 11: larger range of k
+# FIGURE 11: does a larger range of k give more levels?
+def fig_krange(a):
+    # generated data with 4, 16 and 64 classes; the first 256 patterns are one of the 4 large classes
+    S, cl = tree_patterns((4, 4, 4, 16), seed=0); ks = (1, 2, 3, 5, 8); eta = .01; o = np.arange(0, 1024, 2)
+    # layout: one row per training, one row for the comparison with the plain average
+    fig, ax = plt.subplots(4, 5, figsize=(14.5, 12), layout="constrained"); LEV = (("64 small classes", "#c9a227", "o"), ("16 middle classes", "#7a4fa3", "s"), ("4 large classes", "#222222", "^"))
+    # results of the three candidates
+    R = {rule: res("krange", rule) for rule, *_ in CAND}; two = "tree 4x4x4x16"
+    # one row per training
+    for i, (name, sched) in enumerate(RANGE.items()):
+        # network of the candidate Input-mean, seed 0
+        m = train("input-mean", S, sched, eta=eta)
+        # decoded patterns of every second sample, read with k = 1, 3, 8
+        for j, k in enumerate((1, 3, 8)):
+            # similarity of the decoded patterns; lines separate the 16 middle classes
+            D = unit(m.decode(m.assign(S, k)))[o]; h = mat(ax[i, j], D @ D.T, f"{ABC[5 * i + j]}  read at k = {k}", groups=np.arange(32, 512, 32))
+        # name of the training
+        ax[i, 0].set_ylabel("trained with\n" + name, fontsize=10, fontweight="bold")
+        # similarity to, and agreement with, the three levels; Input-mean solid, Balance dashed
+        for rule, ls in (("input-mean", "-"), ("balance", "--")):
+            # one curve per level
+            for q, (lab, c, mk) in enumerate(LEV):
+                # results of the three seeds
+                rows = [R[rule][f"{two} | eta={eta} | {name} | read k={k}"] for k in ks]
+                # cosine similarity (position 0 is the pattern itself) and AMI
+                curve(ax[i, 3], ks, rows, "cos", q + 1, c, lab + (", Balance" if ls == "--" else ""), ls=ls, marker=mk); curve(ax[i, 4], ks, rows, "ami", q, c, lab, ls=ls, marker=mk)
+        # axis texts
+        ax[i, 3].set(title=f"{ABC[5 * i + 3]}  Decoded vs class mean", ylabel="cosine similarity", ylim=(0, 1.03)); ax[i, 4].set(title=f"{ABC[5 * i + 4]}  Sets of labels vs classes", ylabel="AMI", ylim=(0, 1.03))
+        # range of k used in training
+        for p in ax[i, 3:]: p.axvspan(.7, max(k for k, _ in sched) + .3, color="#eef2f7", zorder=0); p.set(xticks=ks, xlabel="readout k", xlim=(.7, 8.4))
+    # color bar of the matrices, in the free cell at the bottom right
+    cb = fig.colorbar(h, cax=ax[3, 4].inset_axes([.08, .98, .84, .05]), orientation="horizontal"); cb.set_label("cosine similarity (matrices)", fontsize=9)
+    # panel p: overlap of the scaffold states of nested label sets, measured with the network m
+    G = np.zeros((2000, 20)); r = np.random.default_rng(0).random((2000, 20)).argsort(1); O = np.zeros((5, 5))
+    # nested sets: the first k labels of a random order
+    H = {k: m.g_to_h(np.array([np.isin(np.arange(20), q[:k]) for q in r], np.float32)) for k in ks}
+    # mean overlap of the state with k labels and the state with q labels
+    for i, k in enumerate(ks):
+        # all pairs
+        for j, q in enumerate(ks): O[i, j] = (H[k] * H[q]).mean()
+    # draw it with numbers
+    ax[3, 0].imshow(O, cmap="Blues", vmin=0, vmax=1); ax[3, 0].set(xticks=range(5), yticks=range(5), xlabel="labels in the second set", ylabel="labels in the first set", title="p  Overlap of nested states"); ax[3, 0].set_xticklabels(ks); ax[3, 0].set_yticklabels(ks)
+    # one number per cell
+    for i in range(5):
+        # white on dark cells
+        for j in range(5): ax[3, 0].text(j, i, f"{O[i, j]:.2f}", ha="center", va="center", fontsize=8.5, color="w" if O[i, j] > .55 else "k")
+    # panels q and r: is the readout the average of the single-label patterns? two learning rates
+    for p, e in ((ax[3, 1], .1), (ax[3, 2], .01)):
+        # one curve per training
+        for name, c, mk in zip(RANGE, ("#c9a227", "#7a4fa3", "#222222"), "os^"): curve(p, ks, [R["input-mean"][f"{two} | eta={e} | {name} | read k={k}"] for k in ks], "cos_with_average", 0, c, name, marker=mk)
+        # axis texts
+        p.set(title=f"{'q' if e == .1 else 'r'}  Decoded vs average, η = {e}", xlabel="readout k", ylabel="cosine similarity", xticks=ks, ylim=(.35, 1.03))
+    # legend of these panels
+    ax[3, 1].legend(loc="lower left", fontsize=8)
+    # panel s: words, large range in turn
+    for q, (lab, c, mk) in enumerate((("the word itself", "#c9a227", "o"), ("middle class (12)", "#7a4fa3", "s"), ("large class (3)", "#222222", "^"))): curve(ax[3, 3], ks, [R["input-mean"][f"words | eta={eta} | k = 1, 2, 3, 5, 8 in turn | read k={k}"] for k in ks], "cos", q, c, lab, marker=mk)
+    # axis texts
+    ax[3, 3].set(title="s  Words, trained in turn", xlabel="readout k", ylabel="cosine similarity", xticks=ks, ylim=(0, 1.03)); ax[3, 3].legend(loc="lower center", fontsize=8.5)
+    # last panel: legend of the curves above
+    ax[3, 4].axis("off"); ax[3, 4].legend(*ax[0, 3].get_legend_handles_labels(), loc="lower center", title="curves in d, e, i, j, n, o", fontsize=9)
+    # write figure 11
+    save(fig, "fig11_range_of_k", "Figure 11. Does a larger range of k give more levels? Generated data with three levels: 4 large × 4 middle × 4 small classes × 16 patterns (1,024 patterns; 4, 16 and 64 classes); 20 labels, N_H = 2000, learning rate η = 0.01 unless stated. One row per training; every k is used for 40 rounds: k = 1, 2, 3 in order; k = 1, 2, 3, 5, 8 in order; the same five values in turn (one round each, repeated 40 times). (a-c, f-h, k-m) Sample × sample, candidate Input-mean, one seed: x and y are every second pattern in class order; color: cosine similarity of the patterns decoded at readout k; thin lines separate the 16 middle classes, four neighboring ones form a large class. (d, i, n) x: readout k; y: cosine similarity of the decoded pattern to the mean of its small, middle or large class. (e, j, o) y: adjusted mutual information (AMI) between the sets of active labels and the classes of each level; 1 = identical, 0 = chance. Solid: Input-mean; dashed: Balance; shaded: k used in training. (p) Overlap (fraction of equal minus fraction of different hidden units) between the scaffold states of a set of labels and of a subset of it, for all pairs of set sizes; 1 on the diagonal, 0 = independent. (q, r) y: cosine similarity between the pattern decoded from k labels together and the average of the patterns decoded from the same labels one by one; 1 would mean that the readout is a plain average (Input-mean; colors: training). (s) Words, trained in turn: cosine similarity of the decoded pattern to the word itself, the mean of its middle class or of its large class. Mean of 3 seeds; bars: lowest and highest seed.")
+
+
 # run from the command line
 if __name__ == "__main__":
     # options
-    p = argparse.ArgumentParser(); p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw")); p.add_argument("--only", default="mnist,tree,load,labels,smalleta,words,relation"); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw")); p.add_argument("--only", default="mnist,tree,load,labels,smalleta,words,relation,finer,krange"); a = p.parse_args()
     # make the output folder
     (HERE / "figures").mkdir(exist_ok=True)
     # call the chosen drawing functions one after the other

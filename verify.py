@@ -8,6 +8,7 @@ verify.py - reruns every experiment of the summary with mesh_core.py and prints 
     python verify.py labels     fewer classes than labels: how many labels are used?
     python verify.py smalleta   the same question for hierarchical data
     python verify.py words      171 nouns: which level is decoded at which k? do category words come out?
+    python verify.py krange     data with several levels: does a larger range of k (1 to 8) give more levels?
     python verify.py candidates the three candidate rules and the control on every kind of data
     python verify.py wordbase   the same word tests without a network
     python verify.py all
@@ -21,6 +22,8 @@ import argparse, json
 from pathlib import Path
 # arrays
 import numpy as np
+# standard clustering scores
+from sklearn.metrics import adjusted_mutual_info_score, adjusted_rand_score, silhouette_score
 # the model, the data generators and the measures
 from mesh_core import *
 
@@ -68,10 +71,19 @@ def load_mnist(folder):
     return im("train-images-idx3-ubyte"), im("t10k-images-idx3-ubyte"), lab("t10k-labels-idx1-ubyte")
 
 
-# FUNCTION purity: fraction of samples that belong to the most common class of their cluster
-def purity(cluster, y):
-    # largest class count of each cluster, summed, divided by the number of samples
-    return sum(np.bincount(y[cluster == c]).max() for c in np.unique(cluster)) / len(y)
+# FUNCTION scores: standard measures of a clustering
+#   x: samples relative to the mean input; cluster: cluster number of every sample; y: true class of every sample
+def scores(x, cluster, y):
+    # number of clusters; the silhouette needs at least 2 and fewer than the number of samples
+    n = len(np.unique(cluster)); ok = 1 < n < len(x)
+    # AMI: shared information of clusters and classes, corrected for chance; 1 = identical, 0 = chance.
+    #      Splitting a class over several clusters lowers it, so using more labels than needed is not rewarded.
+    return dict(ami=float(adjusted_mutual_info_score(y, cluster)),
+                # ARI: agreement over pairs of samples, corrected for chance; also 1 = identical, 0 = chance
+                ari=float(adjusted_rand_score(y, cluster)),
+                # silhouette with cosine distance: are samples closer to their own cluster than to the next one?
+                # uses no class labels; -1 to 1; a cluster with a single sample counts as 0
+                silhouette=float(silhouette_score(x, cluster, metric="cosine")) if ok else 0.0)
 
 
 # FUNCTION hebbian_rounds: comparison rule without an error term
@@ -137,12 +149,16 @@ def rules(a):
         for name, m in models.items():
             # active label of every test image
             c = m.assign(test, 1).argmax(1)
-            # store the number of labels in use and the purity
-            out.setdefault(name, []).append(dict(labels_used=len(np.unique(c)), purity=purity(c, y)))
-        # k-means on the same images; nearest centre of every test image
-        C = kmeans(S, 30, s); c = ((C ** 2).sum(1) - 2 * test @ C.T).argmin(1)
-        # store the same two numbers
-        out.setdefault("k-means", []).append(dict(labels_used=len(np.unique(c)), purity=purity(c, y)))
+            # store the number of labels in use and the scores
+            out.setdefault(name, []).append(dict(labels_used=len(np.unique(c)), **scores(test - S.mean(0), c, y)))
+        # k-means on the same images, with 30 clusters and with the true number of classes
+        for K in (30, 10) if RULE == "learn-mean" else ():
+            # nearest centre of every test image
+            C = kmeans(S, K, s); c = ((C ** 2).sum(1) - 2 * test @ C.T).argmin(1)
+            # store the same numbers
+            out.setdefault(f"k-means, {K} clusters", []).append(dict(labels_used=len(np.unique(c)), **scores(test - S.mean(0), c, y)))
+        # the digits themselves, as a reference for the silhouette
+        if RULE == "learn-mean": out.setdefault("true digits", []).append(dict(labels_used=10, **scores(test - S.mean(0), y, y)))
     # one list of rows per rule
     return out
 
@@ -169,8 +185,8 @@ def soft(a):
             D = lambda v: np.array([[v[((y[i] == p) & (y[j] == q)) | ((y[i] == q) & (y[j] == p))].mean() for q in range(10)] for p in range(10)])
             # upper triangle: each pair of different digits once
             up = np.triu_indices(10, 1)
-            # labels in use, label sets in use, purity
-            out.setdefault(f"k={k}", []).append(dict(labels_used=int((g.sum(0) > 0).sum()), sets_used=int(state_id(g).max() + 1), purity=purity(state_id(g), y),
+            # labels in use, label sets in use, scores of the label sets
+            out.setdefault(f"k={k}", []).append(dict(labels_used=int((g.sum(0) > 0).sum()), sets_used=int(state_id(g).max() + 1), **scores(test - m.s_mean, state_id(g), y),
                 # mean similarity for 0, 1, ... k shared labels; rank correlation of the two
                 image_similarity_by_shared=[float(sim[shared == q].mean()) for q in range(k + 1)], rank_corr=rank_corr(shared, sim),
                 # the same relation at the level of digits
@@ -198,6 +214,8 @@ def levels(m, S, classes, k):
                 finds=[float((nearest == np.arange(len(S))).mean())] + [float((c[nearest] == c).mean()) for c in classes],
                 # agreement of the attractors with the middle and the large classes
                 hom_comp=[list(homogeneity_completeness(st, c)) for c in classes],
+                # AMI and ARI of the attractors with every level of classes; silhouette of the attractors
+                ami=[scores(x, st, c)["ami"] for c in classes], ari=[scores(x, st, c)["ari"] for c in classes], silhouette=scores(x, st, st)["silhouette"],
                 # rank correlation of shared labels and similarity
                 rank_corr_labels=rank_corr((g[i] * g[j]).sum(1), (ux[i] * ux[j]).sum(1)))
 
@@ -234,6 +252,53 @@ def load(a):
     return out
 
 
+# ------------------------------------------------------------------ larger range of k
+# trainings with a small and a large range of k; every k is used for 40 rounds in total
+RANGE = {"k = 1, 2, 3 in order": [(k, 40) for k in (1, 2, 3)], "k = 1, 2, 3, 5, 8 in order": [(k, 40) for k in (1, 2, 3, 5, 8)],
+         # one round with each k, repeated 40 times
+         "k = 1, 2, 3, 5, 8 in turn": [(k, 1) for k in (1, 2, 3, 5, 8)] * 40}
+
+
+# FUNCTION not_average: is the pattern decoded from k labels just the average of the patterns of the single labels?
+def not_average(m, S, k):
+    # active labels; decoded pattern of the whole set
+    g = m.assign(S, k); d = m.decode(g)
+    # pattern decoded from every label alone, averaged over the active labels of each sample
+    single = m.decode(np.eye(m.NL, dtype=np.float32)); a = g @ single / k
+    # samples relative to the mean input; squared error of a reconstruction, relative to the size of the samples
+    x = S - m.s_mean; err = lambda p: float(((x - p) ** 2).sum() / (x ** 2).sum())
+    # best common scale for the average, so that it is not worse only because of its size
+    a = a * (a * d).sum() / (a * a).sum()
+    # cosine between the two patterns; reconstruction error of both
+    return dict(cos_with_average=float((unit(d) * unit(a)).sum(1).mean()), error_decoded=err(d), error_average=err(a))
+
+
+# EXPERIMENT krange: do more levels come out when k covers a larger range?
+def krange(a):
+    # word vectors and classes; helper that renumbers classes; empty table of results
+    z = np.load(HERE / "words_data.npz"); to_int = lambda v: np.unique(v, return_inverse=True)[1].ravel(); out = {}
+    # learning rates; the three trainings
+    for eta in (0.1, 0.01):
+        # small range, large range in order, large range in turn
+        for name, sched in RANGE.items():
+            # repeat with different seeds
+            for s in range(a.seeds):
+                # generated data with three levels of classes: 4, 16 and 64 classes, 16 patterns in each of the 64
+                T, cl = tree_patterns((4, 4, 4, 16), seed=s)
+                # classes from fine to coarse
+                data = {"tree 4x4x4x16": (T, [cl[2], cl[1], cl[0]]), "words": (word_codes(z["vec"], seed=s), [to_int(z["middle"]), to_int(z["large"])])}
+                # both data sets
+                for d, (S, c) in data.items():
+                    # new model; attractor check up to k = 8; training
+                    m = new_model(eta=eta, seed=s); check(m, 8); m.fit(S, sched)
+                    # the same weights are read with every k
+                    for k in (1, 2, 3, 5, 8):
+                        # similarity to every level, agreement with every level, comparison with the plain average
+                        out.setdefault(f"{d} | eta={eta} | {name} | read k={k}", []).append(dict(levels(m, S, c, k), **not_average(m, S, k)))
+    # all rows
+    return out
+
+
 # ------------------------------------------------------------------ unused labels
 # EXPERIMENT labels: how many labels are used when there are fewer classes than labels?
 def labels(a):
@@ -258,7 +323,7 @@ def labels(a):
                         # one row per condition
                         out.setdefault(f"k={k} classes={C} noise={noise} samples={n} eta={eta}", []).append(dict(
                             # labels in use, label sets in use, agreement
-                            labels_used=int((g.sum(0) > 0).sum()), sets_used=int(state_id(g).max() + 1), homogeneity=hc[0], completeness=hc[1]))
+                            labels_used=int((g.sum(0) > 0).sum()), sets_used=int(state_id(g).max() + 1), homogeneity=hc[0], completeness=hc[1], **scores(S - m.s_mean, state_id(g), y)))
     # all rows
     return out
 
@@ -405,20 +470,20 @@ def candidates(a):
                     if "MNIST" in name:
                         # 30 rounds with k = 1 or 3
                         g = m.fit(S, [(info, 30)]).assign(test, info)
-                        # labels in use, share of images on the most used label, purity, ratio
-                        row = dict(labels_used=int((g.sum(0) > 0).sum()), busiest=float(g.mean(0).max()), purity=purity(state_id(g), y), drive_ratio=ratio(m, test))
+                        # labels in use, share of images on the most used label, scores, ratio
+                        row = dict(labels_used=int((g.sum(0) > 0).sum()), busiest=float(g.mean(0).max()), **scores(test - m.s_mean, state_id(g), y), drive_ratio=ratio(m, test))
                     # unrelated classes
                     elif "unrelated" in name:
                         # 40 rounds; agreement with the classes
                         g = m.fit(S, [(n, 40)]).assign(S, n); hc = homogeneity_completeness(state_id(g), info)
                         # attractors in use and agreement
-                        row = dict(attractors=int(state_id(g).max() + 1), homogeneity=hc[0], completeness=hc[1], drive_ratio=ratio(m, S))
+                        row = dict(attractors=int(state_id(g).max() + 1), homogeneity=hc[0], completeness=hc[1], **scores(S - m.s_mean, state_id(g), info), drive_ratio=ratio(m, S))
                     # hierarchical data and words
                     else:
                         # k = 1, 2, 3 for 20 rounds each; read at k = 3 and k = 1
                         m.fit(S, short); r3, r1 = levels(m, S, info, 3), levels(m, S, info, 1)
-                        # attractors, middle level at k = 3, large level at k = 1, ratio
-                        row = dict(attractors_k3=r3["attractors"], cos_middle_k3=r3["cos"][1], cos_large_k1=r1["cos"][2], drive_ratio=ratio(m, S))
+                        # attractors, middle level at k = 3, large level at k = 1 (cosine and AMI), ratio
+                        row = dict(attractors_k3=r3["attractors"], cos_middle_k3=r3["cos"][1], cos_large_k1=r1["cos"][2], ami_middle_k3=r3["ami"][0], ami_large_k1=r1["ami"][1], drive_ratio=ratio(m, S))
                     # squared length of the mean input (at most 784)
                     row["shared_part"] = float((m.s_mean ** 2).sum())
                     # store the row
@@ -432,7 +497,7 @@ if __name__ == "__main__":
     # options
     p = argparse.ArgumentParser()
     # which experiment
-    p.add_argument("what", choices=["rules", "soft", "tree", "load", "labels", "smalleta", "words", "wordbase", "candidates", "all"])
+    p.add_argument("what", choices=["rules", "soft", "tree", "load", "labels", "smalleta", "words", "wordbase", "candidates", "krange", "all"])
     # number of seeds
     p.add_argument("--seeds", type=int, default=5)
     # folder of the MNIST files
@@ -442,7 +507,7 @@ if __name__ == "__main__":
     # read the options; make the output folder
     a = p.parse_args(); (HERE / "results").mkdir(exist_ok=True); RULE = a.rule
     # one experiment, or all of them in turn
-    for w in (["rules", "soft", "tree", "load", "labels", "smalleta", "words", "wordbase", "candidates"] if a.what == "all" else [a.what]):
+    for w in (["rules", "soft", "tree", "load", "labels", "smalleta", "words", "wordbase", "candidates", "krange"] if a.what == "all" else [a.what]):
         # call the function with this name and store every single row
         out = globals()[w](a); json.dump(out, open(HERE / "results" / (f"{w}.json" if w in ("candidates", "wordbase") else f"{w}_{a.rule}.json"), "w"))
         # heading

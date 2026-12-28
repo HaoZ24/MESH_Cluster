@@ -48,7 +48,7 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 |---|---|
 | `mesh_core.py` | The model (scaffold, attractor check, assign, decode, learning), data generators, measures. Start here. |
 | `verify.py` | All experiments, for the candidate chosen with `--rule`; prints the numbers and writes `results/<experiment>_<rule>.json` |
-| `word_relations.py` | How category words such as "food" relate to the words below them, and why the network does not return them |
+| `word_relations.py` | How category words such as "food" relate to the words below them, what they have beyond the average of these words, and why the network does not return them |
 | `make_figures.py` | Draws the figures that compare the three candidates into `figures/` (each with and without its caption) |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
@@ -59,9 +59,9 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 pip install -r requirements.txt
 python check_consistency.py                      # first: same result as on the reference computer?
 python verify.py tree --seeds 1                  # quick look
-# everything for the three candidates, 3 seeds: about 2 hours on two processor cores
+# everything for the three candidates, 3 seeds: about 4 hours on two processor cores
 for r in input-mean learn-mean balance; do
-  for x in rules soft tree load labels smalleta words; do python verify.py $x --rule $r --seeds 3 --mnist path/to/MNIST/raw; done
+  for x in rules soft tree load labels smalleta words krange; do python verify.py $x --rule $r --seeds 3 --mnist path/to/MNIST/raw; done
 done
 python word_relations.py en_core_web_md-3.7.1-py3-none-any.whl wordnet.zip
 python make_figures.py --mnist path/to/MNIST/raw
@@ -72,13 +72,24 @@ MNIST means the four unzipped idx files.
 
 | `verify.py ...` | Question |
 |---|---|
-| `rules` | k = 1 on MNIST: which learning rule keeps all labels in use? |
+| `rules` | k = 1 on MNIST: which learning rule finds the digits best? With k-means as reference |
 | `soft` | k = 1, 2, 3 on MNIST: do shared labels reflect image similarity? |
 | `tree` | 1,000 hierarchical patterns: which level is decoded at which k? |
 | `load` | 100 to 3,000 patterns: effect of capacity |
-| `labels`, `smalleta` | Are all labels used? Effect of the learning rate |
+| `labels`, `smalleta` | Are only the needed labels used? Effect of the learning rate |
+| `krange` | k from 1 to 8: does a larger range of k give more levels? Is the readout only an average? |
 | `candidates` | The three candidate rules and the control on every kind of data |
 | `words`, `wordbase` | Nouns from WordNet: which level, and do category words come out? |
+
+## Scores
+
+| Score | Meaning |
+|---|---|
+| AMI | adjusted mutual information between clusters and true classes: 1 = identical, 0 = chance. Splitting and merging classes both lower it |
+| ARI | adjusted Rand index: the same idea, counted over pairs of samples |
+| Silhouette | needs no classes: is a sample closer to its own cluster than to the next one? -1 to 1 |
+
+A sample's cluster is its set of active labels. Using fewer labels than available is not a fault: what counts is agreement with the classes.
 
 ## Consistency
 
