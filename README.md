@@ -50,6 +50,10 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 | `verify.py` | All experiments, for the candidate chosen with `--rule`; prints the numbers and writes `results/<experiment>_<rule>.json` |
 | `word_relations.py` | How category words such as "food" relate to the words below them, what they have beyond the average of these words, and why the network does not return them |
 | `make_figures.py` | Draws the figures that compare the three candidates into `figures/` (each with and without its caption) |
+| `soft_scores.py` | Scores for overlapping labels (k > 1): definitions, theory against constructed data, figure 12 |
+| `prototypes.py` | What does one label stand for, at k = 1 and k = 3? Figure 13 |
+| `capacity.py` | How many patterns can be recalled? Comparison with the pseudoinverse of the MESH paper, figure 14 |
+| `word_levels.py` | Names of large classes at k = 1, of middle classes at k = 2, words at k = 3: figure 15 |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
 
@@ -65,6 +69,11 @@ for r in input-mean learn-mean balance; do
 done
 python word_relations.py en_core_web_md-3.7.1-py3-none-any.whl wordnet.zip
 python make_figures.py --mnist path/to/MNIST/raw
+# separate questions, each with its own figure
+python soft_scores.py
+python prototypes.py --mnist path/to/MNIST/raw
+python word_levels.py
+for x in "curve --data random" "curve --data mnist" "labels --data random" "labels --data mnist" size large settle figure; do python capacity.py $x --mnist path/to/MNIST/raw; done   # about 2.5 hours
 ```
 
 Every function and every line of code is commented; the comment stands above or beside the line it explains.
@@ -89,7 +98,8 @@ MNIST means the four unzipped idx files.
 | ARI | adjusted Rand index: the same idea, counted over pairs of samples |
 | Silhouette | needs no classes: is a sample closer to its own cluster than to the next one? -1 to 1 |
 
-A sample's cluster is its set of active labels. Using fewer labels than available is not a fault: what counts is agreement with the classes.
+For k > 1, `soft_scores.py` has versions of AMI and ARI that count shared labels, and a rank correlation with its largest possible value.
+In `verify.py` a sample's cluster is its set of active labels. Using fewer labels than available is not a fault: what counts is agreement with the classes.
 
 ## Consistency
 
