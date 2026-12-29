@@ -49,7 +49,7 @@ def figure(nets, S, y, centers):
     # helpers of the other figures; 28 x 28 picture of a pattern
     import make_figures as F
     # layout: label patterns on top, examples of sets below
-    fig = F.plt.figure(figsize=(14, 11), layout="constrained"); top, low = fig.subfigures(2, 1, height_ratios=[1, 1.15])
+    fig = F.plt.figure(figsize=(14, 17.5), layout="constrained"); top, low = fig.subfigures(2, 1, height_ratios=[1, 2.3])
     # FUNCTION show: one pattern; red = more ink than the mean image, blue = less
     def show(ax, v, title=""): s = np.abs(v).max(); ax.imshow(v.reshape(28, 28), cmap="RdBu_r", vmin=-s, vmax=s); ax.axis("off"); ax.set_title(title, fontsize=9, loc="center")
     # three groups of 30 patterns
@@ -60,24 +60,32 @@ def figure(nets, S, y, centers):
         p.suptitle(name, x=.02, ha="left", fontsize=10.5); a = p.subplots(5, 6)
         # one picture per pattern
         for q, v in zip(a.flat, P): show(q, v)
-    # examples: the sets of the k = 3 network with the most samples, one per digit
-    g = m3.assign(S, 3); ids = state_id(g); size = np.bincount(ids); a = low.subplots(6, 9); x = S - m3.s_mean; low.suptitle("Sets of 3 labels, trained with k = 3", x=.02, ha="left", fontsize=10.5); seen, row = set(), 0
+    # examples: for every digit the most frequent set of the k = 3 network in which this digit is the most common one
+    g = m3.assign(S, 3); ids = state_id(g); size = np.bincount(ids); x = S - m3.s_mean; rows = {}
     # largest sets first
     for i in np.argsort(-size, kind="stable"):
-        # most common digit of the set; skip digits that were shown
-        s = np.where(ids == i)[0]; dig = int(np.bincount(y[s]).argmax())
-        # one row per digit, at most six rows
-        if dig in seen or row == 6: continue
-        # labels of the set, their single patterns
-        seen.add(dig); lab = np.where(g[s[0]] > 0)[0]; one = m3.decode(np.eye(30, dtype=np.float32)[lab])
-        # the three single patterns, then the set, the part beyond the average, and the mean of its samples
-        d = m3.decode(g[s[:1]])[0]; av = one.mean(0); av = av * (av @ d) / (av @ av); cells = [(one[0], "label 1 alone"), (one[1], "label 2 alone"), (one[2], "label 3 alone"), (av, "their average"), (d, "all 3 together"), (d - av, "together − average"), (x[s].mean(0), "mean of its samples"), (x[s[0]], "sample"), (x[s[1]] if len(s) > 1 else np.zeros(784), "sample")]
-        # titles only in the first row
-        for q, (v, t) in zip(a[row], cells): show(q, v, t if row == 0 else "")
-        # next row
-        row += 1
+        # most common digit of the set; keep only the first set of every digit
+        s = np.where(ids == i)[0]; rows.setdefault(int(np.bincount(y[s]).argmax()), (s, np.where(g[s[0]] > 0)[0]))
+    # rows in digit order; how often is each label used in the shown sets? one color for every label used at least twice
+    rows = [rows[q] for q in sorted(rows)]; use = np.bincount(np.concatenate([l for _, l in rows]), minlength=30); PAL = ["#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2", "#17a2b8", "#bcbd22", "#111111", "#d62728"]; color = {j: PAL[n % 10] for n, j in enumerate(np.argsort(-use, kind="stable")[: (use > 1).sum()])}
+    # one row per set
+    a = low.subplots(len(rows), 9); low.suptitle("d  Sets of 3 labels, trained with k = 3. Same frame color = same label in several sets; no frame = label used only once here", x=.02, ha="left", fontsize=10.5)
+    # patterns of the set
+    for row, (s, lab) in enumerate(rows):
+        # single patterns, their average scaled to the joint pattern, joint pattern
+        one = m3.decode(np.eye(30, dtype=np.float32)[lab]); d = m3.decode(g[s[:1]])[0]; av = one.mean(0); av = av * (av @ d) / (av @ av)
+        # composition of the set in words: digit x number of images
+        n = np.bincount(y[s], minlength=10); who = ", ".join(f"{n[q]} × “{q}”" for q in np.argsort(-n, kind="stable") if n[q])
+        # all pictures with their titles
+        cells = [(one[0], f"label {lab[0]}"), (one[1], f"label {lab[1]}"), (one[2], f"label {lab[2]}"), (av, "their average"), (d, "all 3 together"), (d - av, "together − average"), (x[s].mean(0), who), (x[s[0]], "sample"), (x[s[1]] if len(s) > 1 else np.zeros(784), "sample")]
+        # draw them; the general titles only in the first row
+        for c, (q, (v, title)) in enumerate(zip(a[row], cells)): show(q, v, title if row == 0 or c in (0, 1, 2, 6) else "")
+        # colored frame around labels that occur in several rows
+        for q, j in zip(a[row], lab):
+            # a visible border without ticks
+            if j in color: q.axis("on"); q.set(xticks=[], yticks=[]); [e.set(visible=True, color=color[j], linewidth=3.5) for e in q.spines.values()]
     # write figure 13
-    F.save(fig, "fig13_prototypes", "Figure 13. What does one label stand for? MNIST, 1,000 training images, 30 labels, candidate Input-mean, one seed. Every picture is a pattern of 28 × 28 pixels relative to the mean image: red = more ink, blue = less ink (each picture scaled to its own maximum). (a) The 30 centers of k-means. (b) Pattern decoded from each label of the network trained with k = 1, most used label first. (c) Pattern decoded from each single label of the network trained with k = 3, where labels are never active alone during training. Lower part: six sets of 3 labels of the same network, the most frequent set of six digits, one per row. Columns: patterns of its three labels alone; their average, scaled to fit the next column; the pattern decoded from the three labels together; the difference of these two; the mean of the training images that use this set; two of these images.")
+    F.save(fig, "fig13_prototypes", "Figure 13. What does one label stand for? MNIST, 1,000 training images, 30 labels, candidate Input-mean, one seed. Every picture is a pattern of 28 × 28 pixels relative to the mean image: red = more ink, blue = less ink (each picture scaled to its own maximum). (a) The 30 centers of k-means. (b) Pattern decoded from each label of the network trained with k = 1, most used label first. (c) Pattern decoded from each single label of the network trained with k = 3, where labels are never active alone during training. (d) Each row is one set of 3 labels of the same network, that is, one attractor: for every digit the most frequent set in which this digit is the most common one. Columns: patterns of its three labels, each decoded alone; their average, scaled to fit the pattern of all three; the pattern decoded from the three labels together; the difference of these two; the mean of the training images that use this set, with the number of images per digit; two of these images. Frames of the same color mark the same label in different rows.")
     # keep the caption with the others
     f = HERE / "figures/captions.json"; f.write_text(json.dumps({**json.loads(f.read_text()), **F.CAP}, indent=1, ensure_ascii=False))
 
@@ -85,7 +93,7 @@ def figure(nets, S, y, centers):
 # run from the command line
 if __name__ == "__main__":
     # options
-    p = argparse.ArgumentParser(); p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw")); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw")); p.add_argument("--figure-only", action="store_true"); a = p.parse_args()
     # images
     train, _, _ = load_mnist(a.mnist); lab = np.fromfile(f"{a.mnist}/train-labels-idx1-ubyte", np.uint8)[8:].astype(int); out = {}
     # three seeds
@@ -98,6 +106,8 @@ if __name__ == "__main__":
             m = nets[k] = MeshCluster(NL=30, seed=s, rule="input-mean"); check(m, k); m.fit(S, [(k, 60)]); out.setdefault(f"k={k}", []).append(measure(m, S, y, k, centers))
         # pictures of the first seed
         if s == 0: figure(nets, S, y, centers)
+        # stop here if only the figure is wanted
+        if a.figure_only: raise SystemExit
     # print the means over the seeds
     for k, v in out.items(): print(k, {q: (round(float(np.mean([r[q] for r in v])), 3) if all(r[q] is not None for r in v) else None) for q in v[0]})
     # keep them

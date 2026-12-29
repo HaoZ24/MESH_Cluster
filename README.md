@@ -53,7 +53,9 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 | `soft_scores.py` | Scores for overlapping labels (k > 1): definitions, theory against constructed data, figure 12 |
 | `prototypes.py` | What does one label stand for, at k = 1 and k = 3? Figure 13 |
 | `capacity.py` | How many patterns can be recalled? Comparison with the pseudoinverse of the MESH paper, figure 14 |
-| `word_levels.py` | Names of large classes at k = 1, of middle classes at k = 2, words at k = 3: figure 15 |
+| `word_levels.py` | Names of large classes at k = 1, of middle classes at k = 2, words at k = 3, with class names given in training: figure 15 |
+| `level_data.py` | Every level of a hierarchy trained with its own k, without class information: figure 17 |
+| `capacity_loss.py` | Critical number of hidden units, cliff test, causes of the capacity loss, training in two phases: figure 16 |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
 
@@ -74,6 +76,9 @@ python soft_scores.py
 python prototypes.py --mnist path/to/MNIST/raw
 python word_levels.py
 for x in "curve --data random" "curve --data mnist" "labels --data random" "labels --data mnist" size large settle figure; do python capacity.py $x --mnist path/to/MNIST/raw; done   # about 2.5 hours
+python level_data.py && python level_data.py figure
+# about 1.5 hours; needs the results of capacity.py
+for x in scaffold "loss --data random" "loss --data mnist" noise units figure; do python capacity_loss.py $x --mnist path/to/MNIST/raw; done
 ```
 
 Every function and every line of code is commented; the comment stands above or beside the line it explains.
