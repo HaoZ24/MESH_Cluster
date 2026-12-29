@@ -17,7 +17,7 @@ Short record of model, results and open decisions. Details, derivations and all 
 | Hierarchy | Training on low-level patterns only (k = 3) and reading with k = 1, 2, 3 returns the large, middle and low level of tree data. Weak for word vectors. | `level_data.py` |
 | Capacity of the scaffold | The number of stable states does not grow with N_H. There is a critical N_H (k = 3: about 400) that hardly depends on the number of labels. | `capacity_loss.py` |
 | Capacity for patterns, usual training | About 25 random patterns with N_H = 300 (MESH paper: 300). | `capacity.py` |
-| Cliff | Error per pattern: Hopfield jumps from 0.4% to 33% between N = 100 and 200. Ours rises gradually, but from N = 25 on. Above N = 200 ours is not better than the Hopfield network. | `alternate.py` |
+| Cliff | Error per pattern: Hopfield jumps from 0.4% to 33% between N = 100 and 200. Ours rises gradually, but from N = 25 on. From about N = 300 on ours is worse than the Hopfield network. | `alternate.py` |
 | Does training converge? | k = 1: yes. k = 3: no, 13 to 30% of the patterns still change their state after 3,000 rounds. | `alternate.py` |
 | Does alternating to convergence help? | Yes, if the decoder converges last: overlap 0.14 -> 0.82 to 0.85 (N = 300). After that the encoder change is exactly 0, so one cycle is enough. | `alternate.py` |
 | Shared label = shared feature? | Yes on MNIST, Fashion-MNIST, Omniglot and dSprites. **Not specific to MESH:** k-means with 3 centers per image shows the same, equally strongly. | `shared_features.py` |
