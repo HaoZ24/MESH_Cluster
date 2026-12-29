@@ -108,7 +108,9 @@ def methods(S, seed, NL=30, NH=2000, k=3, rounds=60):
     # the paper: one set of labels per image, chosen at random; images as they are
     m = MeshCluster(Ns=S.shape[1], NH=NH, NL=NL, seed=seed, rule="none"); g = given_states(NL, k, len(S), np.random.default_rng(1000 + seed)); H = m.g_to_h(g).astype(np.float64); m.s_mean = mean
     # pseudoinverse in both directions; tiny singular values are left out because images can be linearly dependent
-    m.Wps = H.T @ np.linalg.pinv(S.astype(np.float64).T, rcond=1e-6); m.Wsp = S.astype(np.float64).T @ np.linalg.pinv(H.T, rcond=1e-6) * NH; out["MESH paper"] = (lambda Z, m=m: m.assign(Z, k), lambda g, m=m: m.decode(g), g, lambda g, m=m: m.g_to_h(g))
+    m.Wps = H.T @ np.linalg.pinv(S.astype(np.float64).T, rcond=1e-6); W = X.T @ np.linalg.pinv(H.T, rcond=1e-6)
+    # decoded patterns are shown relative to the mean image: the pseudoinverse of S is that of S - mean plus a part along the mean image, which is left out
+    out["MESH paper"] = (lambda Z, m=m: m.assign(Z, k), lambda g, m=m: m.g_to_h(g) @ W.T, g, lambda g, m=m: m.g_to_h(g))
     # ordinary k-means; 3 nearest centers, pattern of a set = average of its centers
     C = KMeans(NL, n_init=5, random_state=seed).fit(X).cluster_centers_; near = lambda Z, C=C: np.eye(NL, dtype=np.float32)[np.argsort(((Z - mean) ** 2).sum(1)[:, None] - 2 * (Z - mean) @ C.T + (C ** 2).sum(1), 1)[:, :k]].sum(1)
     out["k-means, 3 nearest"] = (near, lambda g, C=C: g @ C / g.sum(1, keepdims=True), near(S), None)
@@ -213,7 +215,7 @@ def figure_labels(d, sets):
     S, y, side, M, mean = sets[d]; X = S - mean; names = NAMES[d]; fig = F.plt.figure(figsize=(21, 13.2), layout="constrained"); blocks = fig.subfigures(1, 4, wspace=.03)
     for letter, b, m in zip("abcd", blocks, ("MESH paper", "ours", "k-means, 3 nearest", "k-means of sets")):
         # patterns of the 30 single labels; labels of the training images
-        _, decode, g, _ = M[m]; P = decode(np.eye(30, dtype=np.float32)); top, low = b.subfigures(2, 1, height_ratios=[1, 1.5]); top.suptitle(f"{letter}  {m[0].upper() + m[1:]}: single labels", x=.02, ha="left", fontsize=11)
+        _, decode, g, _ = M[m]; P = decode(np.eye(30, dtype=np.float32)); top, low = b.subfigures(2, 1, height_ratios=[1, 1.5]); top.suptitle(f"{letter}  {m.replace("ours", "Ours")}: single labels", x=.02, ha="left", fontsize=11)
         for a, j in zip(top.subplots(5, 6).flat, np.argsort(-g.sum(0), kind="stable")): picture(a, P[j], side)
         # label whose effect agrees best between the classes (measured on the training images, at least 5 images on each side)
         per, _, _ = consistency(changes(g, S, y, 5)); j = max(per, key=per.get); a = low.subplots(6, 5); low.suptitle(f"Sets that share label {j}", x=.02, ha="left", fontsize=11)
@@ -236,13 +238,13 @@ def figure_labels(d, sets):
 def figure_sets(d, m, sets, number, count=4):
     # labels of the training images and their patterns
     import make_figures as F
-    S, y, side, M, mean = sets[d]; X = S - mean; names = NAMES[d]; _, decode, g, _ = M[m]; P = decode(np.eye(30, dtype=np.float32)); ids = state_id(g); size = np.bincount(ids); major = np.array([np.bincount(y[ids == s]).argmax() for s in range(len(size))])
+    S, y, side, M, mean = sets[d]; X = S - mean; names = NAMES[d]; _, decode, g, _ = M[m]; P = decode(np.eye(30, dtype=np.float32)); ids = state_id(g); size = np.bincount(ids); major = np.array([np.bincount(y[ids == s]).argmax() for s in range(len(size))]); mix = np.random.default_rng(0).permutation(len(size))
     # rows = classes, blocks = sets
     fig = F.plt.figure(figsize=(21, 1.27 * len(names) + .6), layout="constrained"); blocks = fig.subfigures(1, count, wspace=.04); grid = [b.subplots(len(names), 5, squeeze=False) for b in blocks]
     [b.suptitle(f"{letter}  Set {n + 1} of the class", x=.02, ha="left", fontsize=11) for n, (letter, b) in enumerate(zip("abcdefgh", blocks))]
     for c in range(len(names)):
-        # most frequent sets in which this class is the most common one; how often is a label used in them?
-        best = [s for s in np.argsort(-size, kind="stable") if major[s] == c][:count]; use = np.zeros(30, int)
+        # most frequent sets in which this class is the most common one, equally frequent ones in random order; how often is a label used in them?
+        best = [s for s in mix[np.argsort(-size[mix], kind="stable")] if major[s] == c][:count]; use = np.zeros(30, int)
         for s in best: use += (g[np.where(ids == s)[0][0]] > 0)
         # one color for every label that occurs in at least two sets of this row
         color = {j: PALETTE[n % 8] for n, j in enumerate(np.argsort(-use, kind="stable")[: (use > 1).sum()])}
@@ -257,7 +259,7 @@ def figure_sets(d, m, sets, number, count=4):
             # class name at the left
             if n == 0: row[0].set_ylabel(names[c], fontsize=11, rotation=0, ha="right", va="center")
     # file
-    short = m.split(",")[0].replace(" ", "_").replace("-", ""); F.save(fig, f"fig21_sets_{d}_{short}", f"Figure 21{number}. Several label sets of the same class: {d}, {m}. Row = class; for every class the {count} most frequent sets in which this class is the most common one. Pictures of a set: patterns of its three labels, each decoded alone; pattern of all three together; mean of the training images with this set, with their number and the percentage that belongs to the class. Frames: labels that occur in at least two sets of the same row, one color per label; colors are chosen anew in every row, the label numbers are the same everywhere. No frame: label occurs in one of these sets only. Red = more ink than the mean image, blue = less, each picture scaled to its own maximum. 1,000 training images, 30 labels, k = 3, one seed.")
+    short = m.split(",")[0].replace(" ", "_").replace("-", ""); F.save(fig, f"fig21_sets_{d}_{short}", f"Figure 21{number}. Several label sets of the same class: {d}, {m}. Row = class; for every class the {count} most frequent sets in which this class is the most common one, equally frequent ones in random order. Pictures of a set: patterns of its three labels, each decoded alone; pattern of all three together; mean of the training images with this set, with their number and the percentage that belongs to the class. Frames: labels that occur in at least two sets of the same row, one color per label; colors are chosen anew in every row, the label numbers are the same everywhere. No frame: label occurs in one of these sets only. Red = more ink than the mean image, blue = less, each picture scaled to its own maximum. 1,000 training images, 30 labels, k = 3, one seed.")
     return F
 
 
@@ -272,7 +274,7 @@ def figure_numbers(R):
         for n, (m, (c, k)) in enumerate(LOOK.items()):
             v = [[r[q] for r in R[d] if r["method"] == m] for d in DATA]; mean = np.array([np.mean(u) for u in v]); a.errorbar(np.arange(4) + .13 * (n - 2), mean, [mean - [min(u) for u in v], [max(u) for u in v] - mean], color=c, marker=k, ls="none", ms=7, label=m)
         # texts; very negative values (paper's method on new images) are cut off
-        a.set(title=t, ylabel=l, xticks=range(4), xticklabels=["MNIST", "Fashion", "Omniglot", "dSprites"], ylim=(-.6 if q == "explained_new" else -.05, 1.05)); a.axhline(0, color="k", lw=.6)
+        a.set(title=t, ylabel=l, xticks=range(4), xticklabels=["MNIST", "Fashion", "Omniglot", "dSprites"], ylim=(-.6 if q == "explained_new" else -.05, 1.35 if q == "rank" else 1.05)); a.axhline(0, color="k", lw=.6)
     # legend and file
     ax[1].legend(fontsize=9, loc="upper left"); F.save(fig, "fig22_shared_features", "Figure 22. Is the shared feature specific to our model? x: data set; one symbol per method (see legend and Figure 19; not trained: our network before learning). (a) For every label and class: mean of the 10,000 new images with the label minus mean of those without it. y: cosine similarity of this change between two different classes, same label, averaged over labels; two different labels give -0.03 to 0. (b) y: rank correlation between the number of shared labels and the image similarity over 200,000 pairs of new images. (c) y: ARI for overlapping labels with the true classes (0 = chance). (d) y: part of the squared size of the training images, relative to the mean image, that the decoded pattern of their labels explains. (e) The same for new images; values below -0.6 are cut off. 1,000 training images, 30 labels, k = 3; mean of 3 seeds, bars: lowest and highest seed.")
     return F

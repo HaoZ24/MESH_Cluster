@@ -3,6 +3,8 @@
 What can the k-hot attractors of a MESH scaffold ([Sharma, Chandra & Fiete, 2022](https://arxiv.org/abs/2202.00159)) do for clustering?
 One fixed scaffold and one error-correcting rule cluster without class labels. The number of active labels, k, controls how coarse the decoded pattern is.
 
+Results and open decisions on one page: [SUMMARY.md](SUMMARY.md).
+
 ## Model
 
 ```math
@@ -56,6 +58,8 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 | `word_levels.py` | Names of large classes at k = 1, of middle classes at k = 2, words at k = 3, with class names given in training: figure 15 |
 | `level_data.py` | Every level of a hierarchy trained with its own k, without class information: figure 17 |
 | `capacity_loss.py` | Critical number of hidden units, cliff test, causes of the capacity loss, training in two phases: figure 16 |
+| `alternate.py` | Does training converge? Usual against alternating training, Hopfield control: figure 18 |
+| `shared_features.py` | Is a shared label a shared feature? Ours, the original MESH and two kinds of k-means on MNIST, Fashion-MNIST, Omniglot and dSprites: figures 19 to 22 |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
 
@@ -79,6 +83,9 @@ for x in "curve --data random" "curve --data mnist" "labels --data random" "labe
 python level_data.py && python level_data.py figure
 # about 1.5 hours; needs the results of capacity.py
 for x in scaffold "loss --data random" "loss --data mnist" noise units figure; do python capacity_loss.py $x --mnist path/to/MNIST/raw; done
+python alternate.py --mnist path/to/MNIST/raw && python alternate.py figure      # about 15 minutes
+# the data sets are cloned from GitHub, see the head of the file; about 10 minutes
+for x in run figure; do python shared_features.py $x --mnist path/to/MNIST/raw --data path/to/clones; done
 ```
 
 Every function and every line of code is commented; the comment stands above or beside the line it explains.

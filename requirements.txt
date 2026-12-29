@@ -2,3 +2,4 @@ numpy>=2.0
 scikit-learn>=1.4 # scores: AMI, ARI, silhouette
 scipy>=1.11       # only for prototypes.py
 matplotlib>=3.8   # only for make_figures.py
+pillow

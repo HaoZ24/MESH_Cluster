@@ -111,7 +111,7 @@ CAPTION = ("Figure 18. Cliff, convergence and alternating training. Random patte
 def figure(R):
     # style; results of the first capacity test
     import make_figures as F
-    C = json.loads((HERE / "results/capacity_curve_random.json").read_text()); fig, ax = F.plt.subplots(2, 4, figsize=(18, 8.6), layout="constrained"); ax = ax.ravel(); blue = {50: "#9ecae1", 100: "#4292c6", 300: "#08306b"}
+    C = json.loads((HERE / "results/capacity_curve_random.json").read_text()); fig = F.plt.figure(figsize=(18, 8.8), layout="constrained"); up, down = fig.subfigures(2, 1); ax = [*up.subplots(1, 4), *down.subplots(1, 4)]; blue = {50: "#9ecae1", 100: "#4292c6", 300: "#08306b"}
     # FUNCTION mean: x values and means over the seeds
     def mean(rows, x, f): xs = sorted({r[x] for r in rows}); return xs, [np.mean([f(r) for r in rows if r[x] == v]) for v in xs]
     # a: wrong features; b: total information
@@ -132,7 +132,7 @@ def figure(R):
             q = [w for r in R["long"] if r["k"] == k and r["N"] == N for w in r["track"]]
             ax[2].plot(*mean(q, "round", lambda w: w["overlap"]), color=c, ls=ls, marker="o", ms=3.5, label=f"k = {k}, N = {N}"); ax[3].plot(*mean(q, "round", lambda w: w["moving"]), color=c, ls=ls, marker="o", ms=3.5, label=f"k = {k}, N = {N}")
     # texts
-    ax[2].set(title="c  Usual training for 3,000 rounds", xlabel="round", ylabel="overlap before the sign", xscale="log", ylim=(-.02, 1.35), yticks=(0, .25, .5, .75, 1)); ax[3].set(title="d  Patterns that still change their state", xlabel="round", ylabel="fraction of patterns", xscale="log", ylim=(-.02, .9)); [a.legend(fontsize=8.5, ncol=2, loc="upper left") for a in ax[2:4]]
+    ax[2].set(title="c  Usual training for 3,000 rounds", xlabel="round", ylabel="overlap before the sign", xscale="log", ylim=(-.02, 1), yticks=(0, .25, .5, .75, 1)); ax[3].set(title="d  Patterns that still change their state", xlabel="round", ylabel="fraction of patterns", xscale="log", ylim=(-.02, .6)); [a.legend(fontsize=8.5, ncol=2, loc="upper left") for a in ax[2:4]]
     # e: is the converged point stable?
     for r in R["resume"]:
         # one line per run; the start is drawn at 0.7 on the logarithmic axis
@@ -151,7 +151,7 @@ def figure(R):
     for N, c, s in ((100, "#4292c6", .12), (300, "#08306b", -.12)): ax[6].scatter([np.mean(pick("random", N, o, "overlap")) for o in ORDERS], y + s, color=c, s=45, label=f"N = {N}")
     for q, c, mk, l in (("cos", "#1f5fa8", "o", "similarity to the image"), ("structure", "#d1661a", "D", "rank correlation"), ("ari", "#2e8b6f", "^", "ARI")): ax[7].scatter([np.mean(pick("mnist", 300, o, q)) for o in ORDERS], y, color=c, marker=mk, s=45, label=l)
     # texts
-    for a, t, x in ((ax[6], "g  Order of learning, random patterns", "overlap before the sign"), (ax[7], "h  Order of learning, MNIST", "value")): a.set(title=t, xlabel=x, yticks=y, yticklabels=ORDERS, xlim=(0, 1.05), ylim=(-.6, len(y) + .5)); a.grid(axis="y", alpha=.3); a.legend(fontsize=8.5, ncol=3, loc="upper center")
+    for a, t, x in ((ax[6], "g  Order of learning, random patterns", "overlap before the sign"), (ax[7], "h  Order of learning, MNIST", "value")): a.set(title=t, xlabel=x, yticks=y, yticklabels=[o.replace(", ", ",\n") for o in ORDERS] if a is ax[6] else [], xlim=(0, 1.05), ylim=(-.6, len(y) + .5)); a.grid(axis="y", alpha=.3); a.legend(fontsize=8.5, ncol=3, loc="upper center", columnspacing=.8, handletextpad=.1)
     # write figure 18
     F.save(fig, "fig18_convergence", CAPTION); f = HERE / "figures/captions.json"; f.write_text(json.dumps({**json.loads(f.read_text()), **F.CAP}, indent=1, ensure_ascii=False))
 
