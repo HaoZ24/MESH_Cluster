@@ -3,3 +3,5 @@ scikit-learn>=1.4 # scores: AMI, ARI, silhouette
 scipy>=1.11       # only for prototypes.py
 matplotlib>=3.8   # only for make_figures.py
 pillow
+scikit-fuzzy>=0.5 # only for soft_kmeans.py
+networkx          # needed by scikit-fuzzy
