@@ -14,6 +14,7 @@ low-level pattern belongs to which high-level one. Encoder and decoder learn fro
 
     python level_data.py          all runs, saved in results/level_data.json
     python level_data.py figure   figure 17
+    python level_data.py kmeans   the tree data with standard k-means
 """
 # files
 import json
@@ -84,6 +85,20 @@ def run(data, cond, s, rounds=120):
     return out
 
 
+# FUNCTION kmeans: standard k-means on the low level only, read with the 1, 2 or 3 nearest centers
+def kmeans(K, s):
+    # same tree, same left-out leaves
+    from sklearn.cluster import KMeans
+    (big, mid, low), yb, ym = tree(s); keep = ~(np.random.default_rng(50 + s).random(len(low)) < .2); T = low[keep]; mu = T.mean(0); every = np.vstack([unit(v - mu) for v in (big, mid, low)])
+    # training; centers in the order of their distance
+    C = KMeans(K, n_init=10, random_state=s).fit(T).cluster_centers_; order = np.argsort((C ** 2).sum(1) - 2 * T @ C.T, 1); out = {}
+    for k in (1, 2, 3):
+        # average of the k nearest centers; most similar one of all patterns
+        a = (unit(C[order[:, :k]].mean(1) - mu) @ every.T).argmax(1); out[f"read k={k}"] = dict(itself=float((a == len(big) + len(mid) + np.where(keep)[0]).mean()), own_middle=float((a == len(big) + ym[keep]).mean()), own_large=float((a == yb[keep]).mean()))
+    # shares of the answers
+    return out
+
+
 # FUNCTION figure: what is returned for a low-level cue, at every readout k
 def figure(R):
     # style of the other figures; one row per data set, one column per condition
@@ -122,6 +137,11 @@ def figure(R):
 if __name__ == "__main__":
     # only the figure, from the saved results
     import sys
+    # comparison with standard k-means
+    if sys.argv[1:] == ["kmeans"]:
+        R = {K: [kmeans(K, s) for s in range(3)] for K in (10, 20, 100)}; (HERE / "results/level_data_kmeans.json").write_text(json.dumps(R))
+        for K, v in R.items(): print(K, {r: {q: round(float(np.mean([z[r][q] for z in v])), 2) for q in v[0][r]} for r in v[0]})
+        raise SystemExit
     if sys.argv[1:] == ["figure"]: figure(json.loads((HERE / "results/level_data.json").read_text())); raise SystemExit
     # both data sets, all conditions
     R = {}

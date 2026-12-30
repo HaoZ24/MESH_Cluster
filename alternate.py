@@ -8,10 +8,14 @@ is the transpose of the same sum, so it is 0 as well.
   long       usual training for 3,000 rounds, k = 1 and k = 3: overlap, and patterns that change their state in a round
   resume     converged point (decoder at its end point), then usual training again: is the point stable?
   sets       states and both weight matrices in turn, each step to convergence, as in k-means
+  rounds     decoder alone, round by round, against its end point (pseudoinverse)
+  cycles     encoder alone for 100 rounds and decoder alone for 300 or 1,000 rounds in turn, no pseudoinverse
   schedule   different orders of learning compared, random patterns and MNIST
 
     python alternate.py --mnist path/to/MNIST/raw            # all runs, about 20 minutes
     python alternate.py --mnist path/to/MNIST/raw figure     # figure 18
+    python alternate.py --mnist path/to/MNIST/raw real       # rounds and cycles, about 45 minutes
+    python alternate.py --mnist path/to/MNIST/raw real-figure    # figure 23
 """
 # command line, files
 import argparse, json
@@ -88,14 +92,50 @@ def schedule(name, S, seed, k=3):
     m = net(S, seed); X = S - m.s_mean
     # usual training
     if name == "usual, 150 rounds": [m.train_round_fast(S, k) for _ in range(150)]
-    # a few usual rounds, then the decoder to its end point
-    if name == "usual 5, then decoder": [m.train_round_fast(S, k) for _ in range(5)]; decoder_end(m, X, states(m, S, k))
-    # encoder to convergence with the fixed random decoder, then the decoder; two more turns change nothing, because the encoder change is then 0
-    if name == "encoder 100, then decoder": [(encoder_only(m, S, k, 100), decoder_end(m, X, states(m, S, k))) for _ in range(3)]
+    # a few usual rounds, then 1,000 rounds for the decoder alone
+    if name == "usual 5, then decoder": [m.train_round_fast(S, k) for _ in range(5)]; decoder_only(m, X, states(m, S, k), 1000)
+    # 100 rounds for the encoder alone with the fixed random decoder, then 1,000 rounds for the decoder alone
+    if name == "encoder 100, then decoder": encoder_only(m, S, k, 100); decoder_only(m, X, states(m, S, k), 1000)
     # in every cycle one usual round and n rounds for the decoder alone
     if name.startswith("1 usual"): n = int(name.split()[3]); [(m.train_round_fast(S, k), decoder_only(m, X, states(m, S, k), n)) for _ in range(60)]
     # trained network
     return m
+
+
+# FUNCTION first_phase: the part that fixes the states; "A" = 5 usual rounds, "B" = 100 rounds of the encoder alone
+def first_phase(S, seed, name, k=3):
+    # new network
+    m = net(S, seed)
+    # one of the two starts
+    if name == "A": [m.train_round_fast(S, k) for _ in range(5)]
+    else: encoder_only(m, S, k, 100)
+    return m
+
+
+# FUNCTION rounds: decoder alone, measured after the given numbers of rounds, and its end point from the pseudoinverse
+def rounds(S, seed, name, marks=(10, 30, 100, 300, 1000, 3000)):
+    # overlap and cosine similarity of the decoded patterns
+    X = S - S.mean(0); score = lambda m: [round(float(measure(m, S, m.assign(S, 3), 3, "", None)[q]), 3) for q in ("overlap", "cos")]
+    # end point
+    m = first_phase(S, seed, name); H = states(m, S, 3); decoder_end(m, X, H); out = dict(pinv=score(m), track=[]); end = H @ m.Wsp.T / NH
+    # the same start, now round by round with the error rule
+    m = first_phase(S, seed, name); done = 0
+    for n in marks: decoder_only(m, X, H, n - done); done = n; out["track"].append([n, *score(m), round(float(((H @ m.Wsp.T / NH - end) ** 2).sum() / (X ** 2).sum()), 4)])
+    # both
+    return out
+
+
+# FUNCTION cycles: encoder alone and decoder alone in turn, all updates made round by round
+def cycles(S, seed, n, count=5):
+    # new network
+    m = net(S, seed); X = S - m.s_mean; before = None; out = []
+    for c in range(count):
+        # 100 rounds of the encoder, n rounds of the decoder
+        encoder_only(m, S, 3, 100); g = m.assign(S, 3); decoder_only(m, X, states(m, S, 3), n); q = measure(m, S, g, 3, "", None)
+        # quality, number of states, patterns whose state differs from the last cycle
+        out.append([c + 1, round(q["overlap"], 3), round(q["cos"], 3), len({tuple(v) for v in g}), None if before is None else round(float((g != before).any(1).mean()), 2)]); before = g
+    # one entry per cycle
+    return out
 
 
 # all orders of learning
@@ -104,7 +144,7 @@ ORDERS = ("usual, 150 rounds", "encoder 100, then decoder", "usual 5, then decod
 # caption of figure 18
 CAPTION = ("Figure 18. Cliff, convergence and alternating training. Random patterns, 18 labels, k = 3, N_H = 300, unless stated. (a) x: number of stored patterns N; y: fraction of wrong features after recall, cue = stored pattern; 0.5 = chance. Dotted: Hopfield network with cues that were never stored. Gray band: theory for the MESH paper's method. (b) y: N times the information per feature; dashed: value that the theory reaches for large N, N_H / (pi ln 2). "
            "(c) Usual training, encoder and decoder together. x: round; y: overlap of the decoded pattern before the sign with the stored one. (d) y: fraction of patterns that would get another state after the round. (e) Start at a converged point (5 or 150 usual rounds, then the decoder to its end point), then usual training again. x: rounds of the new training; y: overlap. Solid: 150 rounds before, dashed: 5 rounds. "
-           "(f) States and both weight matrices in turn, each step to convergence. x: cycle; y: squared error of the decoded patterns / squared size of the patterns, 100 patterns; circles: after learning, crosses: after the new choice of states. (g, h) Orders of learning. 'usual': encoder and decoder together; 'encoder 100, then decoder': encoder alone with the random decoder fixed, then the decoder to its end point; '1 usual + n decoder': 60 cycles. (g) Random patterns, x: overlap. (h) MNIST, 300 images, x: value of three measures: cosine similarity of decoded and stored image, rank correlation of hidden states and images, ARI with the digits. Mean of 2 seeds (a, b: 3; e: single seeds).")
+           "(f) States and both weight matrices in turn, each step to convergence. x: cycle; y: squared error of the decoded patterns / squared size of the patterns, 100 patterns; circles: after learning, crosses: after the new choice of states. (g, h) Orders of learning. 'usual': encoder and decoder together; 'encoder 100, then decoder': encoder alone with the random decoder fixed, then 1,000 rounds for the decoder alone; 'usual 5, then decoder': also 1,000 rounds; '1 usual + n decoder': 60 cycles. (g) Random patterns, x: overlap. (h) MNIST, 300 images, x: value of three measures: cosine similarity of decoded and stored image, rank correlation of hidden states and images, ARI with the digits. Mean of 2 seeds (a, b: 3; e: single seeds).")
 
 
 # FUNCTION figure: figure 18
@@ -156,6 +196,31 @@ def figure(R):
     F.save(fig, "fig18_convergence", CAPTION); f = HERE / "figures/captions.json"; f.write_text(json.dumps({**json.loads(f.read_text()), **F.CAP}, indent=1, ensure_ascii=False))
 
 
+# FUNCTION real_figure: figure 23, rounds against the pseudoinverse, and repeated cycles
+def real_figure(R):
+    # style; colors of the two starts
+    import make_figures as F
+    fig, ax = F.plt.subplots(1, 4, figsize=(18, 4.4), layout="constrained"); mean = lambda rows, i: np.array([[z[i] for z in r["track"]] for r in rows], float).mean(0)
+    # a, b: decoder alone
+    for a, d, i, t, l in ((ax[0], "random", 1, "a  Decoder alone, random patterns", "overlap before the sign"), (ax[1], "mnist", 2, "b  Decoder alone, MNIST", "cosine to the stored image")):
+        for N, ls in ((100, "--"), (300, "-")):
+            for n, c, name in (("A", "#d1661a", "5 usual rounds before"), ("B", "#1f5fa8", "encoder alone before")):
+                # rounds as line, end point as cross at the right
+                q = [r for r in R["rounds"] if r["data"] == d and r["N"] == N and r["first"] == n]; a.plot(mean(q, 0), mean(q, i), color=c, ls=ls, marker="o", ms=4, label=f"N = {N}, {name}"); a.plot(6000, np.mean([r["pinv"][i - 1] for r in q]), "x", color=c, ms=8, mew=2)
+        # texts
+        a.set(title=t, xlabel="round of the decoder (x: pseudoinverse)", ylabel=l, xscale="log", ylim=(0, 1.02)); a.legend(fontsize=8, loc="lower right")
+    # c, d: cycles
+    for a, i, t, l in ((ax[2], 1, "c  Repeated cycles: quality", "overlap before the sign"), (ax[3], 4, "d  Repeated cycles: states", "patterns with a new state")):
+        for d, c in (("random", "#222222"), ("mnist", "#2e8b6f")):
+            for N, ls in ((100, "--"), (300, "-")):
+                # 1,000 rounds of the decoder in every cycle
+                q = [r for r in R["cycles"] if r["data"] == d and r["N"] == N and r["decoder_rounds"] == 1000]; a.plot(mean(q, 0), mean(q, i), color=c, ls=ls, marker="o", ms=4, label=f"{'random patterns' if d == 'random' else 'MNIST'}, N = {N}")
+        # texts
+        a.set(title=t, xlabel="cycle", ylabel=l, ylim=(-.02, 1.02), xticks=range(1, 6)); a.legend(fontsize=8.5, loc="lower left" if i == 1 else "upper left")
+    # write figure 23
+    F.save(fig, "fig23_real_rounds", "Figure 23. Alternating training without the pseudoinverse. 18 labels, k = 3, N_H = 300, learning rate 0.1. (a, b) States fixed by a first phase, then only the decoder learns with the error rule. x: round; crosses: end point computed with the pseudoinverse. y: (a) overlap of the decoded pattern before the sign with the stored one, (b) cosine similarity of decoded and stored image, relative to the mean image. (c, d) Encoder alone for 100 rounds, then decoder alone for 1,000 rounds, repeated. x: cycle; y: (c) overlap, (d) fraction of patterns whose label set differs from the last cycle. Mean of 2 seeds."); f = HERE / "figures/captions.json"; f.write_text(json.dumps({**json.loads(f.read_text()), **F.CAP}, indent=1, ensure_ascii=False))
+
+
 # FUNCTION novel: Hopfield network with N stored patterns, 200 cues that were never stored
 def novel(N, seed, Ns=816):
     # weights of the stored patterns, new random cues
@@ -170,13 +235,24 @@ def novel(N, seed, Ns=816):
 # run from the command line
 if __name__ == "__main__":
     # options
-    p = argparse.ArgumentParser(); p.add_argument("what", nargs="?", default="run", choices=("run", "figure")); p.add_argument("--seeds", type=int, default=2); p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw")); a = p.parse_args(); f = HERE / "results/alternate.json"
+    p = argparse.ArgumentParser(); p.add_argument("what", nargs="?", default="run", choices=("run", "figure", "real", "real-figure")); p.add_argument("--seeds", type=int, default=2); p.add_argument("--mnist", default=str(HERE / "data/MNIST/raw")); a = p.parse_args(); f = HERE / "results/alternate.json"
     # only the figure
     if a.what == "figure": figure(json.loads(f.read_text())); raise SystemExit
+    if a.what == "real-figure": real_figure(json.loads((HERE / "results/alternate_real.json").read_text())); raise SystemExit
     # stimuli of capacity.py
     def data(d, N, s): a.data = d; return patterns(a, N, 816 if d == "random" else 784, s)
     # digits of the MNIST training images; results
     lab = np.fromfile(f"{a.mnist}/train-labels-idx1-ubyte", np.uint8)[8:].astype(int); R = dict(novel=[], long=[], resume=[], sets=[], schedule=[])
+    # training without the pseudoinverse
+    if a.what == "real":
+        R = dict(rounds=[], cycles=[])
+        for s in range(a.seeds):
+            for d in ("random", "mnist"):
+                for N in (100, 300):
+                    # same patterns for both tests
+                    S = data(d, N, s).astype(float); R["rounds"] += [dict(seed=s, data=d, N=N, first=n, **rounds(S, s, n)) for n in "AB"]; R["cycles"] += [dict(seed=s, data=d, N=N, decoder_rounds=n, track=cycles(S, s, n)) for n in (300, 1000)]
+                    (HERE / "results/alternate_real.json").write_text(json.dumps(R)); print(s, d, N, flush=True)
+        raise SystemExit
     # attractor check
     print("attractors", {k: MeshCluster(Ns=1, NH=NH, NL=NL).check_attractors(k) for k in (1, 3)}, flush=True)
     # Hopfield control

@@ -1,11 +1,10 @@
 """Does a label that is shared by different classes stand for a shared feature? Our model, the original MESH and k-means.
 
-Five ways to give every image 3 of 30 labels:
+Four ways to give every image 3 of 30 labels:
   ours              clustering model, candidate Input-mean, trained with k = 3
   not trained       the same network before learning (control)
   MESH paper        every image gets its own set of 3 labels in advance; pseudoinverse in both directions
-  k-means, 3 nearest    ordinary k-means; an image gets its 3 nearest centers
-  k-means of sets   k-means trained with 3 labels per image: an image is described by the average of its 3 centers
+  k-means           standard k-means (scikit-learn, one center per image in training); an image is read with its 3 nearest centers
 
 Data, all as -1/+1 images: mnist, fashion (Fashion-MNIST), omniglot (hand-drawn characters, class = alphabet),
 dsprites (one square, ellipse or heart with varying size, angle and place, class = shape).
@@ -33,7 +32,7 @@ from capacity import given_states
 
 # names of the data sets and of the methods, in the order of the figures
 DATA = ("mnist", "fashion", "omniglot", "dsprites")
-METHODS = ("ours", "not trained", "MESH paper", "k-means, 3 nearest", "k-means of sets")
+METHODS = ("ours", "not trained", "MESH paper", "k-means")
 
 
 # FUNCTION load: images as -1/+1 rows, class numbers, side length, class names
@@ -62,37 +61,6 @@ def load(name, mnist, data):
     return np.where(z["imgs"][i][:, ::2, ::2].reshape(len(i), -1) > 0, 1, -1).astype(np.float32), z["latents_classes"][i][:, 1].astype(int), 32, ["square", "ellipse", "heart"]
 
 
-# FUNCTION nearest_sets: k-means of sets; every image gets the 3 centers whose average is closest to it
-def nearest_sets(X, C, k=3):
-    # start without centers; sum of the chosen ones
-    g = np.zeros((len(X), len(C)), np.float32); total = np.zeros_like(X); size = (C ** 2).sum(1); dot = C @ C.T
-    # add the best center three times; after t centers the average is their sum / t
-    for t in range(1, k + 1):
-        # squared distance of x to (total + c) / t for every center c, without the part that is the same for all c
-        d = (size + 2 * g @ dot) / t ** 2 - 2 * X @ C.T / t; d[g > 0] = np.inf; j = d.argmin(1)
-        # switch the best one on
-        g[np.arange(len(X)), j] = 1; total += C[j]
-    # labels
-    return g
-
-
-# FUNCTION kmeans_sets: train the centers for sets of 3
-def kmeans_sets(X, C, k=3, rounds=60):
-    # labels for the start centers
-    g = nearest_sets(X, C, k)
-    # as in k-means: best centers for the present labels, then new labels
-    for _ in range(rounds):
-        # least squares: average of 3 centers = image; a small term keeps unused centers finite
-        C = np.linalg.solve(g.T @ g / k ** 2 + 1e-3 * np.eye(len(C)), g.T @ X / k); new = nearest_sets(X, C, k)
-        # an image changes its labels only if this lowers its error
-        better = ((X - new @ C / k) ** 2).sum(1) < ((X - g @ C / k) ** 2).sum(1) - 1e-6
-        # finished
-        if not better.any(): break
-        g[better] = new[better]
-    # centers
-    return C
-
-
 # FUNCTION methods: train everything on S; returns for every method: images -> labels, labels -> pattern relative to the mean image, labels of S
 def methods(S, seed, NL=30, NH=2000, k=3, rounds=60):
     # images relative to their mean
@@ -111,11 +79,9 @@ def methods(S, seed, NL=30, NH=2000, k=3, rounds=60):
     m.Wps = H.T @ np.linalg.pinv(S.astype(np.float64).T, rcond=1e-6); W = X.T @ np.linalg.pinv(H.T, rcond=1e-6)
     # decoded patterns are shown relative to the mean image: the pseudoinverse of S is that of S - mean plus a part along the mean image, which is left out
     out["MESH paper"] = (lambda Z, m=m: m.assign(Z, k), lambda g, m=m: m.g_to_h(g) @ W.T, g, lambda g, m=m: m.g_to_h(g))
-    # ordinary k-means; 3 nearest centers, pattern of a set = average of its centers
+    # standard k-means; read with the 3 nearest centers, pattern of a set = average of its centers
     C = KMeans(NL, n_init=5, random_state=seed).fit(X).cluster_centers_; near = lambda Z, C=C: np.eye(NL, dtype=np.float32)[np.argsort(((Z - mean) ** 2).sum(1)[:, None] - 2 * (Z - mean) @ C.T + (C ** 2).sum(1), 1)[:, :k]].sum(1)
-    out["k-means, 3 nearest"] = (near, lambda g, C=C: g @ C / g.sum(1, keepdims=True), near(S), None)
-    # k-means of sets, started from these centers
-    D = kmeans_sets(X, C.copy(), k, rounds); sets = lambda Z, D=D: nearest_sets(Z - mean, D, k); out["k-means of sets"] = (sets, lambda g, D=D: g @ D / g.sum(1, keepdims=True), sets(S), None)
+    out["k-means"] = (near, lambda g, C=C: g @ C / g.sum(1, keepdims=True), near(S), None)
     # all methods
     return out, mean
 
@@ -189,31 +155,31 @@ def picture(ax, v, side, title="", frame=None):
 def figure_similarity(sets):
     # one row per data set
     import make_figures as F
-    fig, ax = F.plt.subplots(4, 7, figsize=(21, 12.6), layout="constrained")
+    fig, ax = F.plt.subplots(4, 6, figsize=(18, 12.6), layout="constrained")
     for row, (d, (S, y, _, M, mean)) in zip(ax, sets.items()):
         # 300 training images in the order of their classes
         i = np.arange(300); i = i[np.argsort(y[i], kind="stable")]; X = S[i] - mean; U = unit(X); edge = np.cumsum(np.bincount(y[i]))[:-1]; edge = edge if len(edge) < 12 else []
         # labels: shared labels / 3; hidden states: cosine similarity
         lab = lambda m: M[m][2][i] @ M[m][2][i].T / 3
         def hid(m): h = M[m][3](M[m][2][i]).astype(float); return h @ h.T / h.shape[1]
-        # seven matrices, x and y the same images
-        for c, (name, A) in zip(row, (("Images", U @ U.T), ("MESH paper: labels", lab("MESH paper")), ("MESH paper: hidden", hid("MESH paper")), ("Ours: labels", lab("ours")), ("Ours: hidden", hid("ours")), ("k-means, 3 nearest: labels", lab("k-means, 3 nearest")), ("k-means of sets: labels", lab("k-means of sets")))):
+        # six matrices, x and y the same images
+        for c, (name, A) in zip(row, (("Images", U @ U.T), ("MESH paper: labels", lab("MESH paper")), ("MESH paper: hidden", hid("MESH paper")), ("Ours: labels", lab("ours")), ("Ours: hidden", hid("ours")), ("k-means: labels", lab("k-means")))):
             # agreement with the image similarity, over all pairs
             u = np.triu_indices(300, 1); r = "" if name == "Images" else f"  ({rank_corr(np.round(A[u], 5), (U @ U.T)[u]):.2f})"; h = F.mat(c, A, name + r, groups=edge)
         # name of the data set
         row[0].set_ylabel({"mnist": "MNIST", "fashion": "Fashion-MNIST", "omniglot": "Omniglot", "dsprites": "dSprites"}[d], fontsize=13)
     # color bar and file
     F.bar(fig, h, ax[:, -1], "similarity")
-    F.save(fig, "fig19_similarity", "Figure 19. Similarity between images, hidden states and labels. Sample × sample: x and y are the same 300 training images, sorted by class (lines: class borders; not drawn for the 30 alphabets of Omniglot; dSprites: square, ellipse, heart). Color: cosine similarity of the images relative to the mean image (first column) or of the hidden states; for labels the number of shared labels divided by 3. MESH paper: every image has its own label set given in advance. Ours: clustering model, candidate Input-mean, k = 3. k-means, 3 nearest: ordinary k-means, 3 nearest centers. k-means of sets: k-means trained with 3 centers per image. Number in the title: Spearman rank correlation with the image similarity over all pairs. 1,000 training images, 30 labels, N_H = 2,000, one seed.")
+    F.save(fig, "fig19_similarity", "Figure 19. Similarity between images, hidden states and labels. Sample × sample: x and y are the same 300 training images, sorted by class (lines: class borders; not drawn for the 30 alphabets of Omniglot; dSprites: square, ellipse, heart). Color: cosine similarity of the images relative to the mean image (first column) or of the hidden states; for labels the number of shared labels divided by 3. MESH paper: every image has its own label set given in advance. Ours: clustering model, candidate Input-mean, k = 3. k-means: standard k-means, each image read with its 3 nearest centers. Number in the title: Spearman rank correlation with the image similarity over all pairs. 1,000 training images, 30 labels, N_H = 2,000, one seed.")
     return F
 
 
-# FUNCTION figure_labels: figure 20, what does every label stand for? four methods side by side
+# FUNCTION figure_labels: figure 20, what does every label stand for? three methods side by side
 def figure_labels(d, sets):
     # one block per method
     import make_figures as F
-    S, y, side, M, mean = sets[d]; X = S - mean; names = NAMES[d]; fig = F.plt.figure(figsize=(21, 13.2), layout="constrained"); blocks = fig.subfigures(1, 4, wspace=.03)
-    for letter, b, m in zip("abcd", blocks, ("MESH paper", "ours", "k-means, 3 nearest", "k-means of sets")):
+    S, y, side, M, mean = sets[d]; X = S - mean; names = NAMES[d]; fig = F.plt.figure(figsize=(16, 13.2), layout="constrained"); blocks = fig.subfigures(1, 3, wspace=.03)
+    for letter, b, m in zip("abc", blocks, ("MESH paper", "ours", "k-means")):
         # patterns of the 30 single labels; labels of the training images
         _, decode, g, _ = M[m]; P = decode(np.eye(30, dtype=np.float32)); top, low = b.subfigures(2, 1, height_ratios=[1, 1.5]); top.suptitle(f"{letter}  {m.replace("ours", "Ours")}: single labels", x=.02, ha="left", fontsize=11)
         for a, j in zip(top.subplots(5, 6).flat, np.argsort(-g.sum(0), kind="stable")): picture(a, P[j], side)
@@ -268,11 +234,11 @@ def figure_numbers(R):
     # measures
     import make_figures as F
     Q = (("same_label", "a  Same label, different classes", "agreement of the change (cosine)"), ("rank", "b  Labels reflect similarity", "rank correlation"), ("ari", "c  Labels reflect the classes", "ARI for overlapping labels"), ("explained", "d  Training images explained", "1 - relative squared error"), ("explained_new", "e  New images explained", "1 - relative squared error")); fig, ax = F.plt.subplots(1, 5, figsize=(21, 4.6), layout="constrained")
-    LOOK = {"ours": ("#1f5fa8", "o"), "not trained": ("#9a9a9a", "v"), "MESH paper": ("#222222", "s"), "k-means, 3 nearest": ("#c9a227", "^"), "k-means of sets": ("#d1661a", "D")}
+    LOOK = {"ours": ("#1f5fa8", "o"), "not trained": ("#9a9a9a", "v"), "MESH paper": ("#222222", "s"), "k-means": ("#c9a227", "^")}
     for a, (q, t, l) in zip(ax, Q):
         # one group per data set, one symbol per method, bars from the lowest to the highest seed
         for n, (m, (c, k)) in enumerate(LOOK.items()):
-            v = [[r[q] for r in R[d] if r["method"] == m] for d in DATA]; mean = np.array([np.mean(u) for u in v]); a.errorbar(np.arange(4) + .13 * (n - 2), mean, [mean - [min(u) for u in v], [max(u) for u in v] - mean], color=c, marker=k, ls="none", ms=7, label=m)
+            v = [[r[q] for r in R[d] if r["method"] == m] for d in DATA]; mean = np.array([np.mean(u) for u in v]); a.errorbar(np.arange(4) + .15 * (n - 1.5), mean, [mean - [min(u) for u in v], [max(u) for u in v] - mean], color=c, marker=k, ls="none", ms=7, label=m)
         # texts; very negative values (paper's method on new images) are cut off
         a.set(title=t, ylabel=l, xticks=range(4), xticklabels=["MNIST", "Fashion", "Omniglot", "dSprites"], ylim=(-.6 if q == "explained_new" else -.05, 1.35 if q == "rank" else 1.05)); a.axhline(0, color="k", lw=.6)
     # legend and file
@@ -304,6 +270,6 @@ if __name__ == "__main__":
         # all figures
         F = figure_numbers(json.loads(f.read_text())); figure_similarity(sets); [figure_labels(d, sets) for d in DATA]
         # several sets per class: ours, the paper, k-means
-        for n, (d, m) in enumerate((d, m) for d in ("mnist", "fashion") for m in ("ours", "MESH paper", "k-means of sets")): figure_sets(d, m, sets, "abcdef"[n])
+        for n, (d, m) in enumerate((d, m) for d in ("mnist", "fashion") for m in ("ours", "MESH paper", "k-means")): figure_sets(d, m, sets, "abcdef"[n])
         # keep the captions with the others
         g = HERE / "figures/captions.json"; g.write_text(json.dumps({**json.loads(g.read_text()), **F.CAP}, indent=1, ensure_ascii=False))

@@ -56,10 +56,10 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 | `prototypes.py` | What does one label stand for, at k = 1 and k = 3? Figure 13 |
 | `capacity.py` | How many patterns can be recalled? Comparison with the pseudoinverse of the MESH paper, figure 14 |
 | `word_levels.py` | Names of large classes at k = 1, of middle classes at k = 2, words at k = 3, with class names given in training: figure 15 |
-| `level_data.py` | Every level of a hierarchy trained with its own k, without class information: figure 17 |
+| `level_data.py` | Every level of a hierarchy trained with its own k, without class information, and standard k-means on the same tree: figure 17 |
 | `capacity_loss.py` | Critical number of hidden units, cliff test, causes of the capacity loss, training in two phases: figure 16 |
-| `alternate.py` | Does training converge? Usual against alternating training, Hopfield control: figure 18 |
-| `shared_features.py` | Is a shared label a shared feature? Ours, the original MESH and two kinds of k-means on MNIST, Fashion-MNIST, Omniglot and dSprites: figures 19 to 22 |
+| `alternate.py` | Does training converge? Usual against alternating training, Hopfield control: figure 18; training without the pseudoinverse: figure 23 |
+| `shared_features.py` | Is a shared label a shared feature? Ours, the original MESH and standard k-means on MNIST, Fashion-MNIST, Omniglot and dSprites: figures 19 to 22 |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
 
