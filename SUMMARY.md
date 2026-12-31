@@ -1,4 +1,4 @@
-# Summary of the project (state of 30 December 2026)
+# Summary of the project (state of 31 December 2026)
 
 Short record of model, results and open decisions. Details, derivations and all figures: English Claude Doc "MESH scaffold for clustering". All numbers come from `results/`.
 
@@ -8,6 +8,34 @@ Short record of model, results and open decisions. Details, derivations and all 
 2. Encoder `h = sgn(W_ps s)` chooses the labels. Decoder `x_hat = W_sp h_g / N_H` returns a pattern.
 3. Error rule: `e = (s - mean) - x_hat`, `W_sp += eta e h_g^T`, `W_ps += eta h_g e^T`. In a round all samples are assigned first, then learned one by one.
 4. Three candidates for the mean input (`rule=`): Input-mean, Learn-mean, Balance. **Not decided.**
+
+## Goal and main result (31 December, `plasticity.py`, figures 27 to 29)
+
+Goal (Hao): a memory with high capacity that keeps the similarity of correlated patterns; prototypes are read by changing k; above capacity there is no cliff, similar patterns merge into prototypes; no labels are ever given.
+
+Rule that does this ("predict"), same for all labels:
+
+    decoder  W_sp += eta (x - W_sp h / N_H) h^T
+    encoder  W_ps += (eta_t / N_s) (h - W_ps x) x^T,   eta_t = eta / t (t = cycle)
+    k alternates between 1 and 8 from round to round
+
+x = s - mean(s) (candidate Input-mean), h = scaffold state chosen by the encoder. Every hidden unit learns to predict its own state. eta = 0.1, 30 labels, N_s = 784.
+
+| Test (versions of 10 prototypes, 15% flipped, N_H = 2,000) | Predict rule | Rule used so far | MESH paper |
+|---|---|---|---|
+| 1,000 patterns, 100 cycles, k = 8: wrong features of the stored pattern | 2.2% | 14.6% | 0.6% |
+| same, k = 1: features that differ from the prototype | 0.5% | 23% | 47% |
+| 6,000 patterns, 60 cycles, k = 8: wrong features, exact cue | 15% | 15% | 46% (22% from the given state) |
+| MNIST, 2,000 images: rank correlation of hidden and input similarity | .51 | .67 | .02 |
+
+- Both ingredients are needed: with k = 8 only, k = 1 is 34 to 35% away from the prototype; with a constant rate 12%.
+- Scaling: patterns with at most 5% error grow with N_H = 1,500 / 2,000 / 4,000: 967 / 1,076 / 2,075 (groups), 938 / 1,358 / 2,857 (random). MESH paper with the pattern as cue: 817 / 1,068 / 1,083, limited by N_s; from the given state about 1.26 N_H.
+- With the best decoder (**pseudoinverse**) for our states: random patterns as MESH from the given state (N = 2 N_H: 15.4 against 15.9%); groups better (6.4 against 14.8%).
+- The gap to this limit is decoder training time: N = N_H = 2,000, 60 cycles 8.2%, 300 cycles 2.8% (one seed).
+- No cliff: for groups the error rises smoothly to 15%, the distance pattern-prototype, while the pattern read at k = 8 approaches the prototype (14.7% to 2.7%). 99.9% of the pairs that share a state belong to the same group. At N = 2 N_H most patterns (79%) still have their own state; there the move to the prototype comes mainly from the decoder.
+- Weak point: noisy cues. 2% flipped features of the cue: 14.9% wrong at 1,000 patterns (MESH paper 37%), but at 200 to 300 patterns MESH paper is much better (0 against 11%).
+- k = 2 to 7 are not trained and are not between pattern and prototype on MNIST. MNIST k = 1 gives cluster averages, some with the wrong digit.
+- Without encoder learning exact cues also give exact patterns up to N_H, so recall from an exact cue alone does not show learning of the encoder; prototypes and noisy cues do.
 
 ## Results
 

@@ -62,6 +62,7 @@ The extra term of `"balance"`, with u = W_ps s and its running average over abou
 | `shared_features.py` | Is a shared label a shared feature? Ours, the original MESH and standard k-means on MNIST, Fashion-MNIST, Omniglot and dSprites: figures 19 to 22 |
 | `soft_kmeans.py` | Published soft and overlapping versions of k-means (k-means-C', soft k-means, fuzzy c-means, OKM, NEO-K-Means) against our model: figures 24 and 25 |
 | `memory_prototype.py` | Why the decoder learns slowly, and whether one network can return stored patterns and prototypes at different k: figure 26 |
+| `plasticity.py` | **Main result**: which plasticity rule gives memory at k = 8 and prototypes at k = 1, scaling with N and N_H, similarity: figures 27 to 29 |
 | `check_consistency.py` | Checks the model on a new computer or after a change |
 | `make_words.py` | Rebuilds `words_data.npz` from spaCy vectors and WordNet; not needed otherwise |
 
@@ -91,6 +92,7 @@ for x in run figure; do python shared_features.py $x --mnist path/to/MNIST/raw -
 python soft_kmeans.py check
 for x in run figure; do python soft_kmeans.py $x --mnist path/to/MNIST/raw --data path/to/clones; done      # about 10 minutes
 python memory_prototype.py run --mnist path/to/MNIST/raw && python memory_prototype.py given && python memory_prototype.py figure      # about 8 minutes
+python plasticity.py check && python plasticity.py rules && python plasticity.py scaling --mnist path/to/MNIST/raw && python plasticity.py figure --mnist path/to/MNIST/raw      # about 2 hours
 ```
 
 Every function and every line of code is commented; the comment stands above or beside the line it explains.
